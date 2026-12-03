@@ -1,0 +1,10 @@
+{
+  "name": "qa-sweep",
+  "description": "Evidence-first QA skill: responsive layout, interaction states, accessibility, Core Web Vitals, SEO, security headers, links and visual regression in real browsers.",
+  "version": "1.0.0",
+  "author": { "name": "Matheus Godoi", "url": "https://github.com/matheusbgodoi" },
+  "homepage": "https://github.com/matheusbgodoi/qa-sweep",
+  "repository": "https://github.com/matheusbgodoi/qa-sweep",
+  "license": "MIT",
+  "keywords": ["qa", "testing", "accessibility", "playwright", "performance"]
+}

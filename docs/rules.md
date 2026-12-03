@@ -1,0 +1,136 @@
+# Rule reference
+
+<!-- Generated from src/lib/rules.js by `npm run docs`. Do not edit by hand. -->
+
+Every finding carries a rule id. Change a rule's severity, or turn it off, with `rules` in the config:
+
+```json
+{ "rules": { "layout/clipped-text": "info", "seo/open-graph": "off", "a11y/axe/*": "error" } }
+```
+
+`prefix/*` matches every rule under that prefix; the most specific key wins.
+
+## run
+
+| Rule | Default | What it means |
+|---|---|---|
+| `run/failed` | error | The page could not be loaded or measured; nothing about it was audited. |
+
+## layout
+
+| Rule | Default | What it means |
+|---|---|---|
+| `layout/redirected` | warning | The route redirected elsewhere (often: no session) — the requested screen was not audited. |
+| `layout/horizontal-scroll` | error | The document is wider than the viewport, so the page scrolls sideways. |
+| `layout/overflow` | error | An element extends past the viewport edge (only the outermost culprit is reported). |
+| `layout/clipped-by-parent` | warning | Content is half-cut by a parent with overflow hidden/clip that does not scroll. |
+| `layout/tap-target` | warning | A control on a touch profile is smaller than the minimum tap target (default 44 px). |
+| `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
+| `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
+| `layout/clipped-text` | warning | Text is cut by overflow hidden without an ellipsis, so the reader cannot tell it is truncated. |
+
+## page
+
+| Rule | Default | What it means |
+|---|---|---|
+| `page/console-error` | warning | The page logged console errors or threw uncaught exceptions. |
+
+## states
+
+| Rule | Default | What it means |
+|---|---|---|
+| `states/not-triggered` | error | The scenario's trigger was not found or not clickable — the state was NOT audited. |
+| `states/page-horizontal-scroll` | error | Opening the layer gave the page horizontal scroll. |
+| `states/overflow-x` | error | The dialog (or main content) overflows horizontally. |
+| `states/dialog-no-scroll` | error | The dialog is taller than the viewport and does not scroll internally. |
+| `states/unreachable-control` | error | A control inside a non-scrolling dialog is outside the viewport. |
+| `states/tap-target` | warning | A control inside the layer is smaller than the tap minimum. |
+| `states/keyboard-hides-action` | error | With the virtual keyboard open (45 % of the height left) the dialog does not scroll and hides controls. |
+| `states/escape-does-not-close` | warning | Pressing Escape does not close the dialog. |
+
+## redirects
+
+| Rule | Default | What it means |
+|---|---|---|
+| `redirects/status` | error | The HTTP status differs from the expected one. |
+| `redirects/location` | error | The Location header differs from the expected target. |
+
+## content
+
+| Rule | Default | What it means |
+|---|---|---|
+| `content/removed` | error | Visible text present on the baseline is missing on the candidate. |
+| `content/added` | warning | Visible text appears on the candidate that the baseline does not have. |
+
+## a11y
+
+| Rule | Default | What it means |
+|---|---|---|
+| `a11y/text-spacing` | error | WCAG 1.4.12: with increased line, paragraph, letter and word spacing, text is clipped or overlaps. |
+| `a11y/reflow` | error | WCAG 1.4.10: content needs two-dimensional scrolling at 320 CSS px (400 % zoom). |
+| `a11y/focus-not-visible` | error | WCAG 2.4.7: a control receives keyboard focus without any visible change. |
+| `a11y/focus-obscured` | error | WCAG 2.4.11: the focused control is entirely hidden by author content such as a sticky bar. |
+| `a11y/keyboard-trap` | error | WCAG 2.1.2: keyboard focus cannot move past a component. |
+| `a11y/reduced-motion` | warning | WCAG 2.3.3: animations keep running with prefers-reduced-motion: reduce. |
+| `a11y/axe-failed` | warning | axe-core could not run on this state (often a CSP that blocks injected scripts); it was not checked for accessibility. |
+| `a11y/axe-incomplete` | info | axe-core could not decide these checks automatically; they need a manual look. |
+
+## perf
+
+| Rule | Default | What it means |
+|---|---|---|
+| `perf/lcp` | warning | Largest Contentful Paint is above the 'good' threshold (2.5 s). |
+| `perf/cls` | warning | Cumulative Layout Shift is above the 'good' threshold (0.1). |
+| `perf/tbt` | warning | Total Blocking Time (lab proxy for INP) is above 200 ms. |
+| `perf/fcp` | info | First Contentful Paint is above the 'good' threshold (1.8 s). |
+| `perf/oversized-image` | warning | An image is downloaded much larger than it is displayed (wasted bytes). |
+| `perf/image-without-dimensions` | warning | An image has no width/height (or aspect-ratio), which causes layout shift while loading. |
+| `perf/page-weight` | info | Total transferred bytes exceed the configured budget. |
+
+## links
+
+| Rule | Default | What it means |
+|---|---|---|
+| `links/broken` | error | A link points to a URL that answers 4xx/5xx or does not answer. |
+| `links/failed-request` | error | A subresource (script, style, image, font, XHR) failed or returned 4xx/5xx. |
+| `links/mixed-content` | error | An HTTPS page loads an http:// resource, which browsers block or warn about. |
+
+## seo
+
+| Rule | Default | What it means |
+|---|---|---|
+| `seo/title` | warning | The <title> is missing, duplicated or outside 10–60 characters. |
+| `seo/meta-description` | warning | The meta description is missing or outside 50–160 characters. |
+| `seo/canonical` | warning | The canonical link is missing, relative, multiple or cross-origin. |
+| `seo/noindex` | error | The page is excluded from search (noindex in meta robots or X-Robots-Tag). |
+| `seo/lang` | warning | The <html> element has no lang attribute. |
+| `seo/viewport` | error | The viewport meta tag is missing or disables zoom. |
+| `seo/h1` | info | The page should have exactly one <h1>. |
+| `seo/open-graph` | info | Open Graph tags (og:title, og:description, og:image) are missing. |
+| `seo/structured-data` | warning | A JSON-LD block is not valid JSON. |
+| `seo/robots-txt` | warning | robots.txt is missing, unreachable or blocks the whole site. |
+| `seo/sitemap` | info | sitemap.xml is missing or invalid. |
+
+## security
+
+| Rule | Default | What it means |
+|---|---|---|
+| `security/hsts` | warning | HTTPS response without Strict-Transport-Security. |
+| `security/csp` | warning | No Content-Security-Policy header. |
+| `security/content-type-options` | warning | X-Content-Type-Options is not 'nosniff'. |
+| `security/frame-options` | warning | Neither CSP frame-ancestors nor X-Frame-Options protects against clickjacking. |
+| `security/referrer-policy` | info | No Referrer-Policy header. |
+| `security/cookie-flags` | warning | A cookie set over HTTPS lacks Secure, or a session-like cookie lacks HttpOnly/SameSite. |
+| `security/source-map` | info | Production JavaScript source maps are publicly reachable. |
+
+## visual
+
+| Rule | Default | What it means |
+|---|---|---|
+| `visual/diff` | error | The screenshot differs from the approved baseline beyond the threshold. |
+| `visual/size-changed` | error | The screenshot dimensions differ from the baseline (page height changed). |
+| `visual/new-baseline` | info | No baseline existed; the current screenshot was saved as one. |
+
+## a11y/axe/*
+
+Every [axe-core rule](https://dequeuniversity.com/rules/axe/) that fails is reported as `a11y/axe/<rule-id>` (for example `a11y/axe/color-contrast`). Severity follows axe's impact: critical and serious → error, moderate → warning, minor → info.

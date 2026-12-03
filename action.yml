@@ -1,0 +1,114 @@
+name: qa-sweep
+description: Evidence-first QA in real browsers — layout, interaction states, accessibility, Core Web Vitals, SEO, security headers, links and visual regression.
+author: Matheus Godoi
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  url:
+    description: Base URL of the running app (overrides baseUrl in the config).
+    required: false
+  command:
+    description: qa-sweep command to run (all, layout, states, a11y, perf, links, seo, security, visual, redirects).
+    default: all
+  config:
+    description: Path to the config file.
+    required: false
+  checks:
+    description: Comma-separated checks for "all" (overrides the config).
+    required: false
+  fail-on:
+    description: error | warning | info | never
+    required: false
+  reporters:
+    description: Comma-separated reporters (html, junit, sarif, github).
+    default: html,junit,sarif,github
+  baseline:
+    description: Earlier results.json; findings not in it are marked new.
+    required: false
+  only-new:
+    description: Fail only on findings that are not in the baseline.
+    default: "false"
+  browsers:
+    description: Browsers to install (chromium, webkit or "chromium webkit").
+    default: chromium webkit
+  version:
+    description: qa-sweep version from npm.
+    default: "1"
+  out:
+    description: Output directory.
+    default: qa-results
+  upload-artifact:
+    description: Upload the output directory as a workflow artifact.
+    default: "true"
+  working-directory:
+    description: Directory to run in (where the config lives).
+    default: .
+
+outputs:
+  exit-code:
+    description: 0 clean, 1 findings at or above fail-on, 2 setup or config problem.
+    value: ${{ steps.run.outputs.exit-code }}
+  report:
+    description: Path to the HTML report.
+    value: ${{ inputs.working-directory }}/${{ inputs.out }}/index.html
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install qa-sweep
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        npm install --no-save "qa-sweep@${{ inputs.version }}"
+        echo "PLAYWRIGHT_VERSION=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_ENV"
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: qa-sweep-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-${{ inputs.browsers }}
+    - name: Install browsers
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npx qa-sweep browsers ${{ inputs.browsers }} --with-deps
+    - name: Run qa-sweep
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_CHECKS: ${{ inputs.checks }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_REPORTERS: ${{ inputs.reporters }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_ONLY_NEW: ${{ inputs.only-new }}
+        INPUT_OUT: ${{ inputs.out }}
+      run: |
+        args=("$INPUT_COMMAND")
+        [ -n "$INPUT_URL" ] && args+=("$INPUT_URL")
+        [ -n "$INPUT_CONFIG" ] && args+=(--config "$INPUT_CONFIG")
+        [ -n "$INPUT_CHECKS" ] && args+=(--checks "$INPUT_CHECKS")
+        [ -n "$INPUT_FAIL_ON" ] && args+=(--fail-on "$INPUT_FAIL_ON")
+        [ -n "$INPUT_REPORTERS" ] && args+=(--reporter "$INPUT_REPORTERS")
+        [ -n "$INPUT_BASELINE" ] && args+=(--baseline "$INPUT_BASELINE")
+        [ "$INPUT_ONLY_NEW" = "true" ] && args+=(--only-new)
+        args+=(--out "$INPUT_OUT")
+        set +e
+        npx qa-sweep "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit $code
+    - name: Upload report
+      if: always() && inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: qa-sweep-report
+        path: ${{ inputs.working-directory }}/${{ inputs.out }}
+        if-no-files-found: ignore

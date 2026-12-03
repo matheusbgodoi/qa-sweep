@@ -34,6 +34,28 @@ Measures the topmost `[role=dialog]`, `[role=alertdialog]` or `dialog[open]`
 - Escape closes the dialog (opt out per state with `"escapeCloses": false`).
 - If a trigger is not found the state is reported as **NOT audited** — never clean.
 
+## `a11y`, `perf`, `seo`, `security`, `links`, `visual` — short version
+
+- **a11y**: axe-core reports only what it can decide; "incomplete" items need a human
+  (`a11y.reportIncomplete` lists them). A clean run is not WCAG conformance. The keyboard
+  walk runs on non-touch profiles only. Details: [accessibility.md](accessibility.md).
+- **perf**: lab numbers from one machine. Run against the production build, never the dev
+  server; compare runs on the same machine; trust the median, not one load. Details:
+  [performance.md](performance.md).
+- **seo**: checks the rendered `<head>` (client-rendered tags count). `seo/noindex` on a
+  staging server that is *supposed* to be noindex is expected: set `seo.expectIndexable: false`.
+- **security**: dev servers rarely send security headers, so run it against the production
+  build or a preview deploy. HSTS is only expected over HTTPS. It is hygiene, not a pentest.
+- **links**: crawls same-origin pages up to `links.maxPages`; external links are only checked
+  with `links.external: true` (they are slow and flaky — rate limits, bot walls). Add
+  logout/delete URLs to `links.ignore` so the crawler never visits them.
+- **visual**: baselines are per engine **and OS** (fonts render differently on macOS and
+  Linux). Generate CI baselines on CI. Mask clocks, ads, avatars and anything random with
+  `visual.mask`; animations are disabled and the caret is hidden automatically.
+- **pseudo-locale**: `accented` pads every string by ~40% and brackets it, so truncation
+  and concatenated strings show up as `layout/clipped-text` and overflow. It rewrites the
+  DOM in the test browser only; nothing in the app changes.
+
 ## Environment traps
 
 **`fullPage: true` screenshots lie.** They do not fire IntersectionObserver
@@ -59,8 +81,9 @@ make every route report "covered by a fixed bar". Pre-seed their storage key via
 screenshots eventually kill it. The CLI relaunches automatically; any custom
 script must do the same, or a 40-minute run dies at minute 30 with nothing.
 
-**Parallel sweeps are slower.** Two at once saturate the browser and trigger
-relaunch loops. Run one at a time.
+**Parallel sweeps are slower.** Two `qa-sweep` processes at once saturate the
+browser and trigger relaunch loops. Run one at a time; inside one sweep,
+`--workers 2–4` is the supported way to parallelise on a machine with spare cores.
 
 **Agent harnesses that suspend background work.** A sweep only advances while a
 tool call is running. Slice: ~3 routes (~27 combinations, ~90s) per call.

@@ -1,0 +1,416 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/matheusbgodoi/qa-sweep/main/schema/qa-sweep.schema.json",
+  "title": "qa-sweep configuration",
+  "description": "Configuration for qa-sweep (https://github.com/matheusbgodoi/qa-sweep). Every key is optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "route": {
+      "type": "string",
+      "pattern": "^/",
+      "description": "A path starting with /, optionally with a query string."
+    },
+    "routes": { "type": "array", "items": { "$ref": "#/definitions/route" }, "minItems": 1 },
+    "routesOrNull": {
+      "description": "Routes for this check; null uses the top-level \"routes\".",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/routes" }]
+    },
+    "selectors": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "viewportProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "width", "height", "dpr", "touch"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "dpr": { "type": "number", "exclusiveMinimum": 0, "description": "Device pixel ratio." },
+        "touch": {
+          "type": "boolean",
+          "description": "Touch profile: coarse pointer, mobile user agent, touch rules apply."
+        }
+      }
+    },
+    "viewportProfiles": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "array", "items": { "$ref": "#/definitions/viewportProfile" }, "minItems": 1 }
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How to find an element: a CSS selector, visible text, or an ARIA role with an accessible name.",
+      "properties": {
+        "css": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" }
+      },
+      "anyOf": [{ "required": ["css"] }, { "required": ["text"] }, { "required": ["role"] }]
+    },
+    "step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["click"],
+          "properties": { "click": { "$ref": "#/definitions/target" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fill", "value"],
+          "properties": { "fill": { "$ref": "#/definitions/target" }, "value": { "type": "string" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["press"],
+          "properties": { "press": { "type": "string", "minLength": 1 } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wait"],
+          "properties": { "wait": { "type": "number", "minimum": 0 } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["goto"],
+          "properties": { "goto": { "$ref": "#/definitions/route" } }
+        }
+      ]
+    },
+    "severityOverride": { "enum": ["error", "warning", "info", "off"] }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "baseUrl": {
+      "type": "string",
+      "pattern": "^https?://",
+      "default": "http://127.0.0.1:3000",
+      "description": "The server under test."
+    },
+    "routes": { "$ref": "#/definitions/routes", "default": ["/"] },
+    "engines": {
+      "type": "array",
+      "items": { "enum": ["chromium", "webkit"] },
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": ["chromium"],
+      "description": "Browser engines for layout, states and a11y. WebKit is the iOS Safari engine."
+    },
+    "outDir": { "type": "string", "minLength": 1, "default": "qa-results" },
+    "checks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["redirects", "layout", "states", "a11y", "seo", "security", "links", "perf", "visual"] },
+      "default": ["redirects", "layout", "states", "a11y", "seo", "security", "links", "perf"],
+      "description": "What `qa-sweep all` runs, in this order."
+    },
+    "failOn": {
+      "enum": ["error", "warning", "info", "never"],
+      "default": "warning",
+      "description": "Lowest severity that makes the exit code 1."
+    },
+    "reporters": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["html", "junit", "sarif", "github"] },
+      "default": ["html", "github"],
+      "description": "Run-wide outputs. Markdown and JSON are always written. \"github\" only acts inside GitHub Actions."
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/severityOverride" },
+      "default": {},
+      "description": "Per-rule severity overrides, e.g. { \"layout/clipped-text\": \"off\", \"a11y/axe/*\": \"warning\" }."
+    },
+    "baseline": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "Path to a previous results.json; findings not in it are marked new."
+    },
+    "onlyNew": {
+      "type": "boolean",
+      "default": false,
+      "description": "With a baseline, only new findings affect the exit code."
+    },
+    "workers": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8,
+      "default": 1,
+      "description": "Pages measured in parallel inside one browser. Keep it low: an overloaded browser is slower and flakier."
+    },
+    "screenshots": { "type": "boolean", "default": true },
+    "screenshotsPerRoute": { "type": "integer", "minimum": 0, "default": 3 },
+    "maxScrollSteps": { "type": "integer", "minimum": 1, "default": 10 },
+    "minTapTarget": {
+      "type": "number",
+      "minimum": 1,
+      "default": 44,
+      "description": "Minimum touch target height in CSS px (Apple HIG: 44)."
+    },
+    "minInputFontPx": { "type": "number", "minimum": 1, "default": 16 },
+    "stripUpgradeInsecureRequests": { "type": "boolean", "default": true },
+    "localStorage": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} },
+    "ignoreSelectors": {
+      "$ref": "#/definitions/selectors",
+      "default": [".sr-only", "[data-sr-only]", ".visually-hidden"]
+    },
+    "proseSelectors": { "$ref": "#/definitions/selectors", "default": ["p", "li", "blockquote", "td"] },
+    "navigationTimeoutMs": { "type": "number", "minimum": 1000, "default": 45000 },
+    "networkIdleTimeoutMs": { "type": "number", "minimum": 0, "default": 5000 },
+    "settleMs": { "type": "number", "minimum": 0, "default": 700 },
+    "orientation": {
+      "enum": ["portrait", "landscape", "both"],
+      "default": "portrait",
+      "description": "Touch profiles in portrait, landscape (width and height swapped) or both."
+    },
+    "pseudoLocale": {
+      "enum": [null, "accented", "rtl"],
+      "default": null,
+      "description": "Layout only: rewrite visible text before measuring — \"accented\" expands it ~40% with accents and brackets; \"rtl\" flips the document to dir=rtl."
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "storageState": {
+          "type": ["string", "null"],
+          "default": null,
+          "description": "Playwright storage state (cookies + localStorage) saved by `qa-sweep login`. Never commit it."
+        },
+        "httpCredentials": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["username", "password"],
+              "properties": { "username": { "type": "string" }, "password": { "type": "string" } }
+            }
+          ],
+          "default": null,
+          "description": "HTTP Basic auth. Use ${ENV_VAR} placeholders instead of literal secrets."
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {},
+          "description": "Headers added only to requests for the baseUrl origin (never to third parties)."
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Replace the built-in device lists. null keeps the defaults.",
+      "properties": {
+        "chromium": { "$ref": "#/definitions/viewportProfiles" },
+        "webkit": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+          ],
+          "description": "Playwright device descriptor names."
+        },
+        "states": { "$ref": "#/definitions/viewportProfiles" },
+        "a11y": { "$ref": "#/definitions/viewportProfiles" },
+        "perf": { "$ref": "#/definitions/viewportProfiles" },
+        "visual": { "$ref": "#/definitions/viewportProfiles" }
+      }
+    },
+    "states": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "route"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "route": { "$ref": "#/definitions/route" },
+          "steps": { "type": "array", "items": { "$ref": "#/definitions/step" }, "default": [] },
+          "only": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Profile names this scenario runs on."
+          },
+          "escapeCloses": {
+            "type": "boolean",
+            "default": true,
+            "description": "Set false for layers that intentionally ignore Escape."
+          },
+          "a11y": { "type": "boolean", "default": true, "description": "Also run axe on the opened state." }
+        }
+      }
+    },
+    "redirects": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "status"],
+        "properties": {
+          "path": { "$ref": "#/definitions/route" },
+          "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+          "location": { "type": "string" }
+        }
+      }
+    },
+    "contentDiff": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "routes": { "$ref": "#/definitions/routesOrNull" },
+        "width": { "type": "number", "minimum": 200, "default": 1440 },
+        "height": { "type": "number", "minimum": 200, "default": 900 }
+      }
+    },
+    "a11y": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "routes": { "$ref": "#/definitions/routesOrNull" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+          "description": "axe-core tags. Add \"best-practice\" for stricter, non-WCAG rules."
+        },
+        "disableRules": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "exclude": {
+          "$ref": "#/definitions/selectors",
+          "default": [],
+          "description": "Selectors axe skips (with descendants)."
+        },
+        "reportIncomplete": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report axe 'incomplete' results as info findings."
+        },
+        "textSpacing": { "type": "boolean", "default": true },
+        "reflow": { "type": "boolean", "default": true },
+        "keyboard": { "type": "boolean", "default": true },
+        "keyboardMaxTabs": { "type": "integer", "minimum": 1, "maximum": 500, "default": 40 },
+        "reducedMotion": { "type": "boolean", "default": true },
+        "darkMode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Re-run colour contrast with prefers-color-scheme: dark."
+        }
+      }
+    },
+    "perf": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "routes": { "$ref": "#/definitions/routesOrNull" },
+        "runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "default": 3,
+          "description": "Loads per route × profile; the median is reported."
+        },
+        "throttling": {
+          "enum": ["mobile", "desktop", "none"],
+          "default": "mobile",
+          "description": "\"mobile\" applies DevTools Slow 4G (562.5 ms RTT, 1474.56 Kbps down, 675 Kbps up) and 4x CPU slowdown to touch profiles; \"desktop\" and \"none\" leave every profile unthrottled."
+        },
+        "budgets": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "lcpMs": { "type": "number", "minimum": 0, "default": 2500 },
+            "cls": { "type": "number", "minimum": 0, "default": 0.1 },
+            "tbtMs": { "type": "number", "minimum": 0, "default": 200 },
+            "fcpMs": { "type": "number", "minimum": 0, "default": 1800 },
+            "pageWeightKb": { "type": ["number", "null"], "minimum": 0, "default": null }
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "crawl": { "type": "boolean", "default": true, "description": "Follow same-origin links found on the pages." },
+        "sitemap": {
+          "type": "boolean",
+          "default": true,
+          "description": "Seed pages from /sitemap.xml when it exists."
+        },
+        "maxPages": { "type": "integer", "minimum": 1, "default": 50 },
+        "external": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also check links to other origins (HEAD, then GET)."
+        },
+        "ignore": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Regular expressions; matching URLs are skipped."
+        },
+        "concurrency": { "type": "integer", "minimum": 1, "maximum": 16, "default": 4 },
+        "timeoutMs": { "type": "number", "minimum": 500, "default": 10000 }
+      }
+    },
+    "seo": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "routes": { "$ref": "#/definitions/routesOrNull" },
+        "expectIndexable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Set false on staging, where noindex is expected."
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": { "routes": { "$ref": "#/definitions/routesOrNull" } }
+    },
+    "visual": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "routes": { "$ref": "#/definitions/routesOrNull" },
+        "baselineDir": { "type": "string", "default": "qa-baselines", "description": "Commit this folder." },
+        "threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.1,
+          "description": "pixelmatch per-pixel colour threshold."
+        },
+        "maxDiffPixelRatio": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.001 },
+        "mask": {
+          "$ref": "#/definitions/selectors",
+          "default": [],
+          "description": "Selectors painted over before capture (dates, avatars, ads)."
+        },
+        "fullPage": { "type": "boolean", "default": true }
+      }
+    }
+  }
+}

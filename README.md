@@ -1,311 +1,186 @@
-<div align="center">
-
 # qa-sweep
 
-**Evidence-first QA for web apps — and a portable QA skill for every coding agent.**
+**Evidence-first QA for web apps, in real browsers — plus a portable QA skill for AI coding agents.**
 
-Sweep every route across real phone, tablet and desktop profiles in **Chromium and WebKit (Safari)**,
-audit the dialogs and menus that only exist after a tap, verify redirects and content parity —
-and get a report where every finding is a measurement, not an opinion.
-
-[![CI](https://github.com/matheusbgodoi/qa-sweep/actions/workflows/ci.yml/badge.svg)](https://github.com/matheusbgodoi/qa-sweep/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/qa-sweep.svg)](https://www.npmjs.com/package/qa-sweep)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen)
+[![CI](https://github.com/matheusbgodoi/qa-sweep/actions/workflows/ci.yml/badge.svg)](https://github.com/matheusbgodoi/qa-sweep/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/node/v/qa-sweep.svg)](package.json)
 
-</div>
+`qa-sweep` opens your app in **Chromium and WebKit (the Safari engine)** across real phone,
+tablet and desktop profiles, and **measures** what is wrong: content that overflows the
+screen, controls a tab bar hides, dialogs that cannot be scrolled, inputs that make iOS zoom,
+accessibility barriers, slow pages, missing metadata and security headers, broken links,
+visual regressions. Every finding is a measurement with a rule id, a severity and a
+screenshot — never an opinion — and every command works the same on a laptop, in CI and
+inside an AI agent.
 
 ```bash
-npx qa-sweep install            # give Claude Code, Codex, Antigravity, Cursor… the QA skill
-npx qa-sweep layout http://127.0.0.1:3000 --engine both
+npx qa-sweep browsers                    # once per machine
+npx qa-sweep all http://localhost:3000   # every check, one HTML report
 ```
 
 ```text
-✗ /settings @ iphone-se (375px, chromium)
-   overflows the viewport: table.billing-history +212px
-   tap target too small: button.icon-btn «Edit» 32x32
-   iOS zooms on focus (font < 16px): input#coupon 14px
-   still covered by nav.tab-bar at the end of scroll: button «Save changes» (+48px)
+✗ /pricing @ iphone-se (375px, chromium)
+   ✗ horizontal scroll (document 412px > viewport 375px)  (layout/horizontal-scroll)
+   ✗ overflows the viewport: table.plans +37px  (layout/overflow)
+   ! tap target too small: button.close 28x28  (layout/tap-target)
 
-✗ Layout sweep (chromium): 52/60 clean. Report: qa-results/layout-chromium.md
+✗ /signup @ laptop-1366 (chromium)
+   ✗ Form elements must have labels — input#email [critical]  (a11y/axe/label)
+   ! no visible focus indicator on button.submit «Create account»  (a11y/focus-not-visible)
+
+✗ qa-sweep: 3 error(s), 2 warning(s), 0 info · fail on: warning · open qa-results/index.html
 ```
+
+It ships with a **QA skill** — a step-by-step procedure for agents (Claude Code, Codex,
+Gemini CLI, Antigravity, Cursor, Copilot, OpenCode, Windsurf, Goose, Kiro, Amp…) that turns
+"QA this project" into: isolate the code, serve it like production, sign in, sweep,
+triage, fix, re-measure, report, clean up.
 
 ---
 
 ## Contents
 
-- [Why](#why)
+- [Why qa-sweep](#why-qa-sweep)
+- [Install](#install)
 - [Quick start](#quick-start)
-- [Install the agent skill](#install-the-agent-skill)
-- [The QA workflow](#the-qa-workflow)
-- [CLI reference](#cli-reference)
-- [What gets measured](#what-gets-measured)
-- [Device profiles](#device-profiles)
+- [What it checks](#what-it-checks)
+  - [layout](#layout--responsive-layout) · [states](#states--dialogs-sheets-and-menus) · [a11y](#a11y--accessibility) · [perf](#perf--core-web-vitals) · [seo](#seo--search-and-sharing-metadata) · [security](#security--headers-and-cookies) · [links](#links--broken-links-and-assets) · [visual](#visual--screenshot-regression) · [redirects](#redirects) · [content-diff](#content-diff--prove-a-redesign-changed-no-copy)
+- [Commands](#commands)
 - [Configuration](#configuration)
-- [Interaction states](#interaction-states)
-- [CI](#ci)
+- [Device profiles](#device-profiles)
+- [Signed-in pages](#signed-in-pages)
+- [Reports and exit codes](#reports-and-exit-codes)
+- [Severities, rules and baselines](#severities-rules-and-baselines)
+- [CI and the GitHub Action](#ci-and-the-github-action)
+- [The agent skill](#the-agent-skill)
 - [Programmatic API](#programmatic-api)
+- [Performance and scale](#performance-and-scale)
 - [Troubleshooting](#troubleshooting)
-- [Development](#development)
-- [License](#license)
+- [Limitations](#limitations)
+- [How it compares](#how-it-compares)
+- [FAQ](#faq)
+- [Contributing, security, license](#contributing)
 
-## Why
+---
 
-"Looks fine on my machine" is not QA. Most responsive bugs are invisible in the
-source and in a desktop browser: a table that pushes a phone sideways, a
-confirm button hidden under the tab bar, an input that makes iOS zoom in and
-stay zoomed, a dialog taller than the screen that does not scroll.
+## Why qa-sweep
 
-qa-sweep measures those things **in a real browser, with finished layout**, for
-every route × device profile × engine, and exits non-zero when anything needs
-action. It is also opinionated about the traps that make naive checks lie:
+Most QA tools check one dimension: Lighthouse scores one page, axe checks accessibility,
+visual tools diff screenshots, link checkers crawl. The defects that reach users are often
+in between — a modal that cannot be scrolled on an iPhone SE, a bottom tab bar covering the
+last button, a label that fits in English but not in German, a production CSP that breaks
+Safari on localhost. qa-sweep measures all of these in one run, with the same config, and is
+built around three rules:
 
-- `fullPage` screenshots skip IntersectionObserver reveals → it **scrolls in steps** instead.
-- WebKit upgrades `http://localhost` subresources to HTTPS under a production
-  CSP → it **strips only `upgrade-insecure-requests`**, only from documents.
-- Every control passes under a tab bar while scrolling → it only flags what is
-  **still covered at the end of scroll**.
-- `.sr-only` content always "overflows" → screen-reader-only content, honeypots
-  and parked drawers are **ignored by design**.
-- Long sweeps kill the browser → it **relaunches automatically**.
+1. **Measured in a real browser.** Findings come from `getBoundingClientRect`, computed
+   styles, axe-core, PerformanceObserver and real network responses — in Chromium *and*
+   WebKit — not from reading code.
+2. **No false confidence.** A screen that could not be audited (route redirected to a
+   login, dialog trigger not found, page failed to load) is reported as **not audited**,
+   never as clean.
+3. **Low noise by design.** Every rule exists because a naive version buried real defects:
+   only the outermost overflowing element is listed, controls under a tab bar only count at
+   the end of scroll, screen-reader-only text is ignored, tap-target rules apply only to
+   touch profiles, inline links in prose are words, not targets.
 
-The bundled **skill** turns this into a complete, repeatable QA procedure any
-agent can follow on any project: isolate the code, serve it like production,
-mock the backend, sweep, verify static leads in the browser, fix, re-measure,
-report, clean up.
+## Install
 
-## Quick start
-
-Requirements: Node.js ≥ 20.
+Requirements: **Node.js 22.12 or newer**. macOS, Linux and Windows.
 
 ```bash
-# 1. In the project you want to test
-npx qa-sweep init                                  # writes qa-sweep.config.json
-npx qa-sweep browsers                              # once per machine: Chromium + WebKit
+# run without installing
+npx qa-sweep --help
 
-# 2. Serve a production build on a free port, then
-npx qa-sweep doctor http://127.0.0.1:3200          # Playwright, browsers, server reachable?
-npx qa-sweep all    http://127.0.0.1:3200 --engine both
+# or add to a project (recommended for CI: pins the version)
+npm install --save-dev qa-sweep
+
+# download the browsers that match qa-sweep's Playwright (once per machine / CI image)
+npx qa-sweep browsers                 # Chromium + WebKit
+npx qa-sweep browsers chromium        # just one
+npx qa-sweep browsers --with-deps     # Linux: also install system libraries (needs sudo)
 ```
 
-Results land in `qa-results/`: one Markdown report and one JSON file per sweep,
-plus screenshots per route and profile.
-
-> Not on npm yet in your environment? Every command also works straight from
-> GitHub: `npx github:matheusbgodoi/qa-sweep <command>`.
-
-## Install the agent skill
+Install the agent skill (optional — see [The agent skill](#the-agent-skill)):
 
 ```bash
 npx qa-sweep install
 ```
 
-Copies the `qa-sweep` skill (a `SKILL.md` plus reference guides) into every
-agent it detects on your machine:
-
-| Agent | Detected when this exists | Installed to |
-|---|---|---|
-| Claude Code | `~/.claude` | `~/.claude/skills/qa-sweep` |
-| Claude Code (extra profile) | `$CLAUDE_CONFIG_DIR` is set | `$CLAUDE_CONFIG_DIR/skills/qa-sweep` |
-| OpenAI Codex | `~/.codex` | `~/.codex/skills/qa-sweep` |
-| Shared agents folder | `~/.agents` | `~/.agents/skills/qa-sweep` |
-| Gemini CLI | `~/.gemini` | `~/.gemini/skills/qa-sweep` |
-| Google Antigravity | `~/.gemini/antigravity` | `~/.gemini/antigravity/skills/qa-sweep` |
-| Antigravity CLI | `~/.gemini/antigravity-cli` | `~/.gemini/antigravity-cli/skills/qa-sweep` |
-| Cursor | `~/.cursor` | `~/.cursor/skills/qa-sweep` |
-| OpenCode | `~/.config/opencode` | `~/.config/opencode/skills/qa-sweep` |
-
-Folders shared through symlinks are written once. Options:
+## Quick start
 
 ```bash
-npx qa-sweep install --agents claude,codex        # only these agents
-npx qa-sweep install --dir ~/my-agent/skills      # any other folder (repeatable)
-npx qa-sweep install --project                    # ./.claude/skills and ./.agents/skills of this repo
-npx qa-sweep install --dry-run                    # show what would be written
-npx qa-sweep install --force                      # replace a qa-sweep folder you created yourself
-npx qa-sweep uninstall                            # removes only what qa-sweep installed
+# 1. serve your app like production, on any free port
+npm run build && npm run start -- --port 3000
+
+# 2. check the environment: Node, Playwright, browsers, server
+npx qa-sweep doctor http://127.0.0.1:3000
+
+# 3. write a config (optional — flags work too) and list your routes
+npx qa-sweep init
+npx qa-sweep discover --write routes.json
+
+# 4. run everything and open the report
+npx qa-sweep all
+open qa-results/index.html            # macOS; xdg-open on Linux, start on Windows
 ```
 
-The installer never overwrites a `qa-sweep` folder it did not create unless you
-pass `--force`, and `uninstall` never deletes one.
+Without a config file, everything is a flag:
 
-The repository also follows the common `skills/<name>/SKILL.md` layout, so
-skill managers that install skills straight from a GitHub repository can use it
-as well.
-
-Then just ask your agent:
-
-> Run a full QA pass on this project — mobile, tablet and desktop, Chromium and Safari.
-
-> QA the `feature/checkout` branch against `main` and write the report.
-
-## The QA workflow
-
-The skill ([`skills/qa-sweep/SKILL.md`](skills/qa-sweep/SKILL.md)) is the procedure; the CLI is the measuring tape.
-
-| Step | What happens | Guide |
-|---|---|---|
-| 0. Scope | Target ref/URL, surfaces, baseline, promised platforms, hard limits (production is read-only, no real customer data) | — |
-| 1. Get the code | Fresh clone or a `git worktree` per ref — never someone else's working copy or port | — |
-| 2. Serve like production | Production build, free port, separate build output; framework recipes incl. Next.js standalone | [serving.md](skills/qa-sweep/references/serving.md) |
-| 3. Unblock signed-in screens | Typed mock backend with layout-breaking fixtures and error paths, one per role | [mock-backend.md](skills/qa-sweep/references/mock-backend.md) |
-| 4. Configure | `qa-sweep init`: routes, first-visit storage keys, states, redirects | [Configuration](#configuration) |
-| 5. Sweep | `redirects`, `layout --engine both`, `states`, `content-diff` — one at a time, sliced inside agents | [pitfalls.md](skills/qa-sweep/references/pitfalls.md) |
-| 6. Static review | Read code by cluster in parallel; every lead verified in the browser before it is a finding | [static-review.md](skills/qa-sweep/references/static-review.md) |
-| 7. Beyond the viewport | Keyboard, focus, first-visit flows, error paths, iOS/Android devices, desktop apps | [native-and-desktop.md](skills/qa-sweep/references/native-and-desktop.md) |
-| 8. Fix → re-measure | Rerun the exact slice; clean in both engines | — |
-| 9. Report | Measured findings with severity, leads that did not reproduce, what was not covered, how to repeat | [report-template.md](skills/qa-sweep/references/report-template.md) |
-| 10. Clean up | Stop your servers, remove your worktrees — and only yours | — |
-
-## CLI reference
-
-```text
-qa-sweep install [--agents a,b] [--dir <path>] [--project] [--force] [--dry-run]
-qa-sweep uninstall [--agents a,b] [--dir <path>] [--project]
-qa-sweep init [--force]
-qa-sweep browsers [chromium] [webkit] [--with-deps]
-qa-sweep doctor [url]
-qa-sweep layout [url]
-qa-sweep states [url] [--only name,name]
-qa-sweep redirects [url]
-qa-sweep content-diff <baseline-url> <candidate-url>
-qa-sweep all [url]                      # redirects + layout + states
+```bash
+npx qa-sweep layout http://127.0.0.1:3000 --routes /,/pricing,/login --engine both
+npx qa-sweep a11y   http://127.0.0.1:3000 --routes routes.json
 ```
 
-| Option | Description |
+## What it checks
+
+Each check is a command, and `all` runs the ones listed in `checks` (default: everything
+except `visual`, which needs baselines). Every finding has a [rule id](docs/rules.md) and a
+default severity you can change.
+
+### `layout` — responsive layout
+
+Every route × every device profile × every engine. The page is loaded, scrolled in
+viewport-sized steps (so lazy sections and scroll reveals actually mount), measured, then
+scrolled to the end and measured again.
+
+| Rule | What it means |
 |---|---|
-| `-c, --config <file>` | Config file. Default: `./qa-sweep.config.json` (optional) |
-| `-r, --routes <list\|file>` | Comma-separated paths (`/,/login`) or a JSON array file (`routes-admin.json`) |
-| `-e, --engine <name>` | `chromium`, `webkit` or `both` |
-| `-o, --out <dir>` | Output directory. Default: `qa-results` |
-| `--no-screenshots` | Measure only — much faster for re-checks |
-| `--only <names>` | `states`: run only these scenarios |
+| `layout/horizontal-scroll` | The document is wider than the viewport: the page wobbles sideways on a phone. |
+| `layout/overflow` | An element extends past the viewport edge. Only the **outermost** culprit is listed. |
+| `layout/clipped-by-parent` | Content half-cut by an `overflow: hidden/clip` parent that does not scroll. Fully hidden items (parked slides) and scrollable carousels are ignored. |
+| `layout/tap-target` | A control smaller than `minTapTarget` (44 px) on a **touch** profile. Links inside prose are ignored; a checkbox inside a big label gets the label's area. |
+| `layout/ios-input-zoom` | A text field with a font under 16 px on touch profiles: iOS Safari zooms in on focus and stays zoomed. |
+| `layout/covered-by-fixed-bar` | A control still under a fixed/sticky bottom bar **with the page scrolled to the end** — no gesture can reach it. |
+| `layout/clipped-text` | Text cut by `overflow: hidden` without an ellipsis, so the reader cannot tell it is truncated. |
+| `page/console-error` | `console.error` output and uncaught exceptions, including failed asset loads. |
+| `layout/redirected` | The route redirected elsewhere (usually: no session) — the requested screen was not audited. |
 
-A URL argument overrides `baseUrl`; flags override the config file.
+Options: `--orientation landscape|both` turns phones and tablets sideways;
+`--pseudo-locale accented` rewrites every string as `[Šéţţîñĝš ·····]` (~40 % longer,
+accented, bracketed) to expose labels that only fit in English and strings built by
+concatenation; `--pseudo-locale rtl` flips the page to `dir="rtl"` to expose physical
+`left/right` CSS. Screenshots are taken per scroll step (`screenshotsPerRoute`, default 3).
 
-**Exit codes:** `0` clean · `1` findings that need action · `2` usage or config error.
+### `states` — dialogs, sheets and menus
 
-### Output
-
-```text
-qa-results/
-├── layout-chromium.md / .json     # findings per route × profile
-├── layout-webkit.md   / .json
-├── states-chromium.md / .json
-├── redirects.md       / .json
-├── content-diff.md    / .json
-├── screenshots/<route>/<engine>-<profile>-01.png …
-└── states/<scenario>/<engine>-<profile>.png
-```
-
-The Markdown lists only what needs action; the JSON keeps every raw measurement.
-
-## What gets measured
-
-### `layout` — every route × profile × engine
-
-| Finding | Rule |
-|---|---|
-| Horizontal scroll | Document wider than the viewport |
-| Overflows the viewport | Element past the left/right edge — only the outermost culprit |
-| Half-clipped by a non-scrolling parent | Content partially cut by an `overflow: hidden/clip` ancestor (carousels and scrolling tab strips are exempt) |
-| Tap target too small | Under 44 px tall or 24 px wide, touch profiles only; inline links in prose and checkboxes in tall labels are exempt |
-| iOS zooms on focus | Text field with `font-size` < 16 px, touch profiles only |
-| Still covered by a fixed bar | A control under a bottom fixed/sticky bar **with the page scrolled to the end** |
-| Text clipped without ellipsis | `overflow: hidden` text wider than its box, no `text-overflow: ellipsis` |
-| Console / page errors | `console.error` and uncaught exceptions |
-| Redirected | Final URL differs from the requested route (often: no session — screen not audited) |
-
-### `states` — after interaction
-
-Opens a route, performs the scenario's steps, and measures the topmost dialog
-(`[role=dialog]`, `[role=alertdialog]`, `dialog[open]`) or `<main>`:
-
-- Dialog taller than the viewport **without** internal scroll
-- Controls unreachable inside a non-scrolling dialog
-- Primary action still reachable with the **virtual keyboard** open (viewport shrunk to 45 %)
-- `Escape` closes the dialog
-- Horizontal overflow, small tap targets, page errors
-- A missing trigger is reported as **not audited** — never as clean
-
-### `redirects`
-
-Requests each path without following redirects and compares status and
-`Location` (relative and absolute same-origin URLs are equivalent).
-
-### `content-diff`
-
-Renders each route on two servers, extracts the **visible text** (scrolling first so lazy sections mount) and compares it as a multiset: order may change, wording and count may not. Proves a redesign or refactor did not change content.
-
-## Device profiles
-
-**Chromium** (declared viewports — cover Android, Windows and macOS):
-
-| Name | Viewport | DPR | Touch |
-|---|---|---|---|
-| `phone-320` | 320 × 568 | 2 | ✓ |
-| `android-360` | 360 × 800 | 3 | ✓ |
-| `iphone-se` | 375 × 667 | 2 | ✓ |
-| `iphone-pro` | 393 × 852 | 3 | ✓ |
-| `iphone-pro-max` | 440 × 956 | 3 | ✓ |
-| `ipad-portrait` | 834 × 1194 | 2 | ✓ |
-| `windows-1366` | 1366 × 768 | 1 | |
-| `macbook-air-13` | 1440 × 900 | 2 | |
-| `macbook-pro-14` | 1512 × 982 | 2 | |
-| `desktop-1080p` | 1920 × 1080 | 1 | |
-
-**WebKit** (Playwright's real device descriptors — the iOS Safari engine):
-`iPhone SE`, `iPhone 15`, `iPhone 15 Pro Max`, `iPad Mini`, `iPad Pro 11`.
-
-**States** run on `iphone-se`, `iphone-pro`, `ipad-portrait` and `laptop-1366`.
-
-All three lists are replaceable in the config.
-
-## Configuration
-
-`qa-sweep.config.json` in the working directory (or `--config <file>`). Every
-key is optional; unknown keys are rejected so typos fail loudly. A complete
-example lives in [`examples/qa-sweep.config.json`](examples/qa-sweep.config.json).
-
-| Key | Default | Description |
-|---|---|---|
-| `baseUrl` | `http://127.0.0.1:3000` | Server under test |
-| `routes` | `["/"]` | Paths to sweep |
-| `engines` | `["chromium"]` | `chromium`, `webkit` or both |
-| `outDir` | `qa-results` | Output directory |
-| `screenshots` | `true` | Capture screenshots while scrolling |
-| `screenshotsPerRoute` | `3` | Viewport-sized captures per route × profile |
-| `maxScrollSteps` | `10` | Scroll steps used to wake lazy content |
-| `minTapTarget` | `44` | Minimum touch target height (px) |
-| `minInputFontPx` | `16` | Smallest input font that does not trigger iOS zoom |
-| `stripUpgradeInsecureRequests` | `true` | Remove that CSP directive from documents (see [Troubleshooting](#troubleshooting)) |
-| `localStorage` | `{}` | Key/values set before page scripts run — e.g. dismiss cookie banners |
-| `ignoreSelectors` | `.sr-only`, `[data-sr-only]`, `.visually-hidden` | Never reported |
-| `proseSelectors` | `p`, `li`, `blockquote`, `td` | Inline links inside these are prose, not tap targets |
-| `navigationTimeoutMs` | `45000` | Navigation timeout |
-| `networkIdleTimeoutMs` | `5000` | Cap on waiting for network idle (pages that poll never idle) |
-| `settleMs` | `700` | Pause after load before measuring |
-| `profiles.chromium` | built-in | `[{ name, width, height, dpr, touch }]` |
-| `profiles.webkit` | built-in | Playwright device names |
-| `profiles.states` | built-in | `[{ name, width, height, dpr, touch }]` |
-| `states` | `[]` | Interaction scenarios — see below |
-| `redirects` | `[]` | `[{ path, status, location? }]` |
-| `contentDiff.routes` | `routes` | Routes compared by `content-diff` |
-| `contentDiff.width` / `height` | `1440` / `900` | Viewport for `content-diff` |
-
-## Interaction states
+Some of the worst mobile bugs only exist after a click. A **state** is a route plus steps;
+qa-sweep runs the steps, then measures the topmost `[role=dialog]`, `[role=alertdialog]` or
+`dialog[open]` (or `<main>` when there is none):
 
 ```json
 {
   "states": [
+    { "name": "mobile-menu", "route": "/", "only": ["iphone-se"], "steps": [{ "click": { "role": "button", "name": "Menu" } }] },
+    { "name": "delete-account", "route": "/settings", "steps": [{ "click": { "text": "Delete account" } }] },
     {
-      "name": "invite-member",
-      "route": "/settings",
-      "only": ["iphone-se", "laptop-1366"],
+      "name": "signup-errors",
+      "route": "/signup",
+      "escapeCloses": false,
       "steps": [
-        { "click": { "role": "button", "name": "Invite" } },
-        { "fill": { "css": "input[type=email]" }, "value": "someone@example.com" },
-        { "press": "Tab" },
+        { "fill": { "css": "input[type=email]" }, "value": "not-an-email" },
+        { "press": "Enter" },
         { "wait": 300 }
       ]
     }
@@ -313,27 +188,402 @@ example lives in [`examples/qa-sweep.config.json`](examples/qa-sweep.config.json
 }
 ```
 
-| Step | Meaning |
+Steps: `click` / `fill` (with `value`) a target found by `css`, `text`, or `role` + `name`;
+`press` a key; `wait` milliseconds; `goto` another route.
+
+| Rule | What it means |
 |---|---|
-| `{ "click": { "css": "…" } }` | Click the first match of a CSS selector |
-| `{ "click": { "text": "…" } }` | Click the first element containing the text |
-| `{ "click": { "role": "button", "name": "…" } }` | Click by ARIA role and accessible name |
-| `{ "fill": { … }, "value": "…" }` | Type into a field (same targeting) |
-| `{ "press": "Escape" }` | Press a key |
-| `{ "wait": 300 }` | Wait in milliseconds |
+| `states/not-triggered` | A step's target was not on screen: the state was **not audited** (error, never "clean"). |
+| `states/dialog-no-scroll` | The dialog is taller than the viewport and does not scroll itself. |
+| `states/unreachable-control` | A control inside a non-scrolling dialog is outside the viewport. |
+| `states/keyboard-hides-action` | With ~45 % of the screen left (virtual keyboard open), the dialog does not scroll and hides controls. |
+| `states/overflow-x`, `states/page-horizontal-scroll` | The dialog, or the page behind it, overflows horizontally. |
+| `states/tap-target` | Small controls inside the dialog on touch profiles. |
+| `states/escape-does-not-close` | Escape does not close the dialog (opt out per state with `"escapeCloses": false`). |
+| `a11y/axe/*` | axe-core runs **inside the open dialog** when the `a11y` check is enabled (opt out per state with `"a11y": false`). |
 
-`only` limits a scenario to some profiles (e.g. a hamburger menu that exists
-only on phones). Set `"escapeCloses": false` for layers that intentionally
-ignore `Escape`.
+Profiles: `iphone-se`, `iphone-pro`, `ipad-portrait`, `laptop-1366` (override with
+`profiles.states`); `only` limits a state to some of them. `--only a,b` runs a subset of
+states.
 
-## CI
+### `a11y` — accessibility
 
-Every command exits non-zero on findings, so it can gate a pull request:
+[axe-core](https://github.com/dequelabs/axe-core) with WCAG 2.0, 2.1 and 2.2 A/AA rules —
+including **target size (2.5.8)**, which axe ships disabled and qa-sweep enables — plus
+probes for criteria axe cannot decide automatically:
+
+| Rule | WCAG | How it is measured |
+|---|---|---|
+| `a11y/axe/<rule-id>` | many | Every failing axe rule; critical/serious → error, moderate → warning, minor → info. Runs after scrolling so lazy content exists. |
+| `a11y/text-spacing` | 1.4.12 | Applies line-height 1.5, paragraph spacing 2em, letter 0.12em, word 0.16em, and reports clipping or overflow that **appears** with them. |
+| `a11y/reflow` | 1.4.10 | At 320 CSS px wide (1280 px at 400 % zoom) the page must not scroll horizontally. |
+| `a11y/focus-not-visible` | 2.4.7 | Tabs through the page on desktop profiles; every focused element must change style or pixels vs. unfocused. |
+| `a11y/focus-obscured` | 2.4.11 | The focused element must not be entirely hidden by sticky headers, footers or banners. |
+| `a11y/keyboard-trap` | 2.1.2 | Focus must keep moving with Tab. |
+| `a11y/reduced-motion` | 2.2.2, 2.3.3 | With `prefers-reduced-motion: reduce`, infinite or > 5 s animations must stop. |
+| dark-mode `a11y/axe/color-contrast` | 1.4.3 | Contrast again with `prefers-color-scheme: dark`, reporting only failures the light theme does not have. |
+| `a11y/axe-incomplete` | — | With `a11y.reportIncomplete`, what axe could not decide (needs a human). |
+
+Profiles: `iphone-se` and `laptop-1366`. Route-level probes (reflow, reduced motion, dark
+mode) run once per route. **Automated checks find a subset of barriers** (roughly a third to
+a half); a clean run is not a conformance claim — test key flows with a keyboard and a
+screen reader. See [the accessibility reference](skills/qa-sweep/references/accessibility.md).
+
+### `perf` — Core Web Vitals
+
+Lab performance in Chromium, each load in a fresh context (cold cache), **median of
+`perf.runs`** (default 3):
+
+| Rule | Default budget | Error above | Notes |
+|---|---|---|---|
+| `perf/lcp` | 2500 ms | 4000 ms | Largest Contentful Paint |
+| `perf/cls` | 0.1 | 0.25 | Cumulative Layout Shift, session windows like `web-vitals` |
+| `perf/tbt` | 200 ms | 600 ms | Total Blocking Time — the lab proxy for INP |
+| `perf/fcp` | 1800 ms | — | First Contentful Paint |
+| `perf/page-weight` | off | — | Transferred bytes (set `budgets.pageWeightKb`) |
+| `perf/oversized-image` | — | — | Image ≥ 1.5× larger than displayed × DPR |
+| `perf/image-without-dimensions` | — | — | No `width`/`height` or `aspect-ratio`: a layout-shift risk |
+
+Profiles: `mobile` (412×823, touch) and `desktop` (1350×940). With `throttling: "mobile"`
+(default), touch profiles run with DevTools **Slow 4G** (562.5 ms RTT, 1.47 Mbps down,
+675 Kbps up) and **4× CPU slowdown**. Measure the production build; lab numbers are for
+budgets and regressions, not a replacement for field data. See
+[the performance reference](skills/qa-sweep/references/performance.md).
+
+### `seo` — search and sharing metadata
+
+Reads the **rendered** `<head>` (client-rendered tags count) of each route, plus the site's
+`robots.txt` and `sitemap.xml`:
+
+| Rule | Checks |
+|---|---|
+| `seo/title` | Present, 10–60 characters, not duplicated across routes |
+| `seo/meta-description` | Present, 50–160 characters |
+| `seo/canonical` | Exactly one, absolute URL |
+| `seo/noindex` | `noindex` in meta robots or `X-Robots-Tag` while `seo.expectIndexable` is true |
+| `seo/lang` | `<html lang>` |
+| `seo/viewport` | Present, and does not block zoom (`user-scalable=no`, `maximum-scale` < 2) |
+| `seo/h1` | Exactly one `<h1>` |
+| `seo/open-graph` | `og:title`, `og:description`, `og:image` |
+| `seo/structured-data` | Every JSON-LD block parses |
+| `seo/robots-txt` | Served, and does not disallow the whole site |
+| `seo/sitemap` | Served with a `<urlset>` or `<sitemapindex>` |
+
+### `security` — headers and cookies
+
+External hygiene, not a penetration test. Run it against the production build or a preview
+deploy — dev servers rarely send these headers.
+
+| Rule | Checks |
+|---|---|
+| `security/hsts` | `Strict-Transport-Security` (HTTPS only) |
+| `security/csp` | `Content-Security-Policy` present |
+| `security/content-type-options` | `X-Content-Type-Options: nosniff` |
+| `security/frame-options` | `frame-ancestors` in CSP or `X-Frame-Options` (clickjacking) |
+| `security/referrer-policy` | `Referrer-Policy` present |
+| `security/cookie-flags` | `Secure` over HTTPS, `HttpOnly` on session-like cookies, `SameSite=None` only with `Secure` |
+| `security/source-map` | Same-origin scripts whose `.map` is publicly downloadable |
+
+### `links` — broken links and assets
+
+Crawls the site **in a real browser** (client-rendered links count), starting from `routes`
+and `sitemap.xml`, staying on the same origin, up to `links.maxPages` (default 50):
+
+| Rule | What it means |
+|---|---|
+| `links/broken` | A link answers ≥ 400 or does not answer. HEAD first, GET when HEAD is refused, one retry honouring `Retry-After` on 429. |
+| `links/failed-request` | An image, script, stylesheet, font or XHR failed or answered ≥ 400 while loading the page. |
+| `links/mixed-content` | An HTTPS page requested an `http:` resource. |
+
+External links are checked only with `links.external: true`. Put logout, delete and download
+URLs in `links.ignore` (regular expressions) so the crawler never visits them.
+`qa-sweep discover` runs the same crawl and prints the routes it found.
+
+### `visual` — screenshot regression
+
+Full-page screenshots (lazy content woken first, animations disabled, caret hidden, fonts
+loaded, `visual.mask` selectors painted over) compared with committed baselines using
+[pixelmatch](https://github.com/mapbox/pixelmatch):
+
+| Rule | What it means |
+|---|---|
+| `visual/new-baseline` | No baseline existed; the screenshot was saved as one (info). |
+| `visual/diff` | More than `maxDiffPixelRatio` (0.1 %) of pixels differ beyond `threshold` (0.1). Writes `-actual.png` and `-diff.png`. |
+| `visual/size-changed` | The page size changed. |
+
+```bash
+npx qa-sweep visual              # first run creates qa-baselines/*.png — commit them
+npx qa-sweep visual              # later runs compare
+npx qa-sweep visual --update     # accept the current screenshots as the new baselines
+```
+
+Baseline names include route, engine, profile **and OS** (`pricing-chromium-laptop-1366-linux.png`)
+because fonts render differently on macOS and Linux: generate CI baselines on CI.
+`visual` is not in the default `checks`; add it when you have baselines.
+
+### `redirects`
+
+Requests each configured path **without following redirects** and checks the status and
+`Location` (relative and absolute same-origin locations are equivalent):
+
+```json
+{ "redirects": [{ "path": "/old-pricing", "status": 308, "location": "/pricing" }, { "path": "/nope", "status": 404 }] }
+```
+
+### `content-diff` — prove a redesign changed no copy
+
+```bash
+npx qa-sweep content-diff https://production.example.com http://127.0.0.1:3000
+```
+
+Renders each route on both servers and compares the **visible text** (including
+screen-reader-only text), ignoring order, classes and markup. Reports `content/removed` and
+`content/added` fragments. Ideal for "visual refresh only" pull requests.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `qa-sweep all [url]` | Runs every check in `checks` into **one** run and one HTML report. `--checks a,b` overrides the list. |
+| `qa-sweep layout [url]` | Responsive layout sweep. |
+| `qa-sweep states [url] [--only a,b]` | Interaction states. |
+| `qa-sweep a11y [url]` | Accessibility. |
+| `qa-sweep perf [url]` | Core Web Vitals and budgets. |
+| `qa-sweep seo [url]` | Metadata, robots.txt, sitemap. |
+| `qa-sweep security [url]` | Security headers, cookies, source maps. |
+| `qa-sweep links [url]` | Crawl for broken links and failed requests. |
+| `qa-sweep visual [url] [--update]` | Visual regression. |
+| `qa-sweep redirects [url]` | Status codes and `Location` headers. |
+| `qa-sweep content-diff <baseline> <candidate>` | Visible-text diff between two servers. |
+| `qa-sweep discover [url] [--write routes.json]` | Routes from `sitemap.xml` + crawl. |
+| `qa-sweep login [url] [--route /login] [--storage-state file]` | Sign in by hand once; saves the session. |
+| `qa-sweep doctor [url]` | Checks Node, Playwright, both browsers and the server, and prints the fix for each problem. |
+| `qa-sweep browsers [chromium] [webkit] [--with-deps]` | Downloads the browser builds matching qa-sweep's Playwright. |
+| `qa-sweep init [--force]` | Writes a starter `qa-sweep.config.json`. |
+| `qa-sweep rules` | Lists every rule id with its default severity. |
+| `qa-sweep install` / `uninstall` | Installs or removes the agent skill. |
+
+Flags (they override the config file):
+
+| Flag | Meaning |
+|---|---|
+| `-c, --config <file>` | Config file (default: `qa-sweep.config.json`, `.mjs` or `.js` in the current directory). |
+| `-r, --routes <list\|file>` | `/,/pricing` or a JSON array file. |
+| `-e, --engine <name>` | `chromium`, `webkit` or `both`. |
+| `-o, --out <dir>` | Output directory (default `qa-results`). |
+| `--checks <list>` | Checks run by `all`. |
+| `--fail-on <level>` | `error`, `warning`, `info` or `never` (default `warning`). |
+| `--reporter <list>` | `html,junit,sarif,github` (default `html,github`). |
+| `--baseline <file>` | An earlier `results.json`; findings not in it are marked **new**. |
+| `--only-new` | With `--baseline`: only new findings affect the exit code. |
+| `--workers <n>` | Pages in parallel per engine, 1–8 (default 1). |
+| `--orientation <mode>` | `portrait`, `landscape` or `both` for touch profiles. |
+| `--pseudo-locale <mode>` | `accented` or `rtl`. |
+| `--storage-state <file>` | Session file from `qa-sweep login`. |
+| `--no-screenshots` | Measure only — much faster on re-checks. |
+| `--update` | `visual`: accept current screenshots as baselines. |
+| `-h, --help` / `-v, --version` | Help and version. |
+
+## Configuration
+
+`qa-sweep.config.json` (or `.mjs`/`.js` exporting the object — `defineConfig` from
+`qa-sweep` gives editor types). The config is **validated strictly** against a
+[JSON Schema](schema/qa-sweep.schema.json): unknown keys and wrong types are errors with the
+exact path (`states.0.steps.1: a step needs exactly one of …`), never silently ignored. Add
+`"$schema"` for autocomplete in VS Code and JetBrains:
+
+```json
+{
+  "$schema": "https://unpkg.com/qa-sweep@1/schema/qa-sweep.schema.json",
+  "baseUrl": "http://127.0.0.1:3000",
+  "routes": ["/", "/pricing", "/login"]
+}
+```
+
+Strings may use **environment variables**: `${NAME}` or `${NAME:-fallback}`. A missing
+variable without a fallback is an error. Keep secrets there, not in the file.
+
+A complete, commented-by-example config: [examples/qa-sweep.config.json](examples/qa-sweep.config.json).
+
+### General
+
+| Key | Default | Meaning |
+|---|---|---|
+| `baseUrl` | `http://127.0.0.1:3000` | The server under test (http/https). |
+| `routes` | `["/"]` | Paths starting with `/`, query strings allowed. |
+| `engines` | `["chromium"]` | `chromium` and/or `webkit`. |
+| `outDir` | `qa-results` | Where reports and screenshots go. |
+| `checks` | all but `visual` | What `all` runs: `redirects`, `seo`, `security`, `layout`, `states`, `a11y`, `links`, `perf`, `visual`. |
+| `failOn` | `warning` | Lowest severity that makes the exit code 1; `never` always exits 0. |
+| `reporters` | `["html","github"]` | Extra outputs: `html`, `junit`, `sarif`, `github`. JSON and Markdown are always written. |
+| `rules` | `{}` | Per-rule severity overrides or `"off"`; `prefix/*` wildcards. |
+| `baseline` | `null` | Earlier `results.json` to mark new findings. |
+| `onlyNew` | `false` | Exit code considers only new findings. |
+| `workers` | `1` | Parallel pages per engine (1–8). |
+| `orientation` | `portrait` | `portrait`, `landscape` or `both` (touch profiles). |
+| `pseudoLocale` | `null` | `accented` or `rtl` for the layout sweep. |
+
+### Measurement
+
+| Key | Default | Meaning |
+|---|---|---|
+| `screenshots` | `true` | Take screenshots during the layout sweep. |
+| `screenshotsPerRoute` | `3` | Scroll steps captured per route × profile. |
+| `maxScrollSteps` | `10` | Viewport-height steps scrolled to wake lazy content. |
+| `minTapTarget` | `44` | Minimum tap target in CSS px on touch profiles. |
+| `minInputFontPx` | `16` | Below this, iOS zooms into a focused field. |
+| `ignoreSelectors` | `.sr-only`, `[data-sr-only]`, `.visually-hidden` | Never measured. |
+| `proseSelectors` | `p`, `li`, `blockquote`, `td` | Links inside these are words, not tap targets. |
+| `localStorage` | `{}` | Keys set before every page load (dismiss cookie banners, onboarding). |
+| `stripUpgradeInsecureRequests` | `true` | Remove only that CSP directive from documents so WebKit can load `http://localhost` assets. |
+| `navigationTimeoutMs` | `45000` | Page load timeout. |
+| `networkIdleTimeoutMs` | `5000` | Cap on waiting for network idle (pages that poll never get there). |
+| `settleMs` | `700` | Pause after load before measuring. |
+
+### Per-check sections
+
+| Key | Defaults |
+|---|---|
+| `auth` | `{ storageState: null, httpCredentials: null, headers: {} }` — see [Signed-in pages](#signed-in-pages). |
+| `profiles` | `{ chromium, webkit, states, a11y, perf, visual }` — each `null` (built-in) or a list. See [Device profiles](#device-profiles). |
+| `states` | `[]` — `{ name, route, steps, only?, escapeCloses?, a11y? }`. |
+| `redirects` | `[]` — `{ path, status, location? }`. |
+| `contentDiff` | `{ routes: null (= routes), width: 1440, height: 900 }`. |
+| `a11y` | `{ routes: null, tags: [wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa], disableRules: [], exclude: [], reportIncomplete: false, textSpacing: true, reflow: true, keyboard: true, keyboardMaxTabs: 40, reducedMotion: true, darkMode: true }` |
+| `perf` | `{ routes: null, runs: 3, throttling: "mobile", budgets: { lcpMs: 2500, cls: 0.1, tbtMs: 200, fcpMs: 1800, pageWeightKb: null } }` |
+| `links` | `{ crawl: true, sitemap: true, maxPages: 50, external: false, ignore: [], concurrency: 4, timeoutMs: 10000 }` |
+| `seo` | `{ routes: null, expectIndexable: true }` |
+| `security` | `{ routes: null }` |
+| `visual` | `{ routes: null, baselineDir: "qa-baselines", threshold: 0.1, maxDiffPixelRatio: 0.001, mask: [], fullPage: true }` |
+
+`routes: null` inside a section means "use the top-level `routes`" — useful to run `perf` or
+`visual` on a few key pages only.
+
+## Device profiles
+
+**Chromium** (`layout`), touch profiles in bold:
+
+| Name | Viewport | DPR |
+|---|---|---|
+| **phone-320** | 320 × 568 | 2 |
+| **android-360** | 360 × 800 | 3 |
+| **iphone-se** | 375 × 667 | 2 |
+| **iphone-pro** | 393 × 852 | 3 |
+| **iphone-pro-max** | 440 × 956 | 3 |
+| **ipad-portrait** | 834 × 1194 | 2 |
+| windows-1366 | 1366 × 768 | 1 |
+| macbook-air-13 | 1440 × 900 | 2 |
+| macbook-pro-14 | 1512 × 982 | 2 |
+| desktop-1080p | 1920 × 1080 | 1 |
+
+**WebKit** (`layout`) uses Playwright's real device descriptors — user agent, viewport,
+DPR, touch: `iPhone SE`, `iPhone 15`, `iPhone 15 Pro Max`, `iPad Mini`, `iPad Pro 11`. Any
+[Playwright device name](https://github.com/microsoft/playwright/blob/main/packages/playwright-core/src/server/deviceDescriptorsSource.json)
+works; unknown names are skipped with a warning.
+
+Override per check:
+
+```json
+{
+  "profiles": {
+    "chromium": [{ "name": "galaxy-fold", "width": 280, "height": 653, "dpr": 3, "touch": true }],
+    "webkit": ["iPhone 15", "iPad Pro 11"],
+    "perf": [{ "name": "mobile", "width": 412, "height": 823, "dpr": 1.75, "touch": true }]
+  }
+}
+```
+
+With `orientation: "landscape"` touch profiles swap width and height (and get a
+`-landscape` suffix); `both` runs each twice.
+
+## Signed-in pages
+
+Watch for `layout/redirected`: it means the route bounced (usually to a login) and the screen
+was **not** audited.
+
+**1. Save a real session once** (SSO, 2FA and captchas work — you sign in by hand):
+
+```bash
+npx qa-sweep login https://staging.example.com --route /login
+# sign in with a TEST account in the window, press Enter → .auth/qa-sweep.json
+npx qa-sweep all --storage-state .auth/qa-sweep.json
+```
+
+The file contains live cookies: **git-ignore `.auth/`**. It covers cookies and localStorage
+(not sessionStorage). Use one file per role.
+
+**2. Headers or basic auth** for protected previews — sent **only to the app's own origin**,
+never to third parties:
+
+```json
+{
+  "auth": {
+    "headers": { "x-vercel-protection-bypass": "${VERCEL_BYPASS}" },
+    "httpCredentials": { "username": "qa", "password": "${PREVIEW_PASSWORD}" }
+  }
+}
+```
+
+**3. A mock backend** for apps whose backend is impractical to run — see
+[the mock-backend recipe](skills/qa-sweep/references/mock-backend.md).
+
+## Reports and exit codes
+
+Every run writes to `outDir` (default `qa-results/`):
+
+| File | Contents |
+|---|---|
+| `index.html` | Self-contained report: totals, filters by severity / check / text / new, every finding with its rule's explanation, screenshot thumbnails, light and dark themes. Works from `file://` and as a CI artifact. |
+| `results.json` | Everything machine-readable: version, timestamps, totals, sections, rows, findings. Also the input for `--baseline`. |
+| `<check>-<engine>.md` / `.json` | Per-section report, e.g. `layout-webkit.md`. |
+| `junit.xml` | With `reporters: ["junit"]`: one test case per row; findings at or above `failOn` are failures. |
+| `qa-sweep.sarif` | With `reporters: ["sarif"]`: SARIF 2.1.0 with rule metadata and stable fingerprints. |
+| `screenshots/`, `states/`, `visual/` | Evidence images. |
+
+On GitHub Actions (`reporters` includes `github`, the default), findings also become
+**annotations** (worst first) and a **job summary** table.
+
+**Exit codes**: `0` — nothing at or above `failOn`; `1` — findings at or above `failOn`;
+`2` — usage, config or setup problem (invalid config, server not answering, browser missing,
+session file missing). A `2` never means "your app is broken"; it means "nothing was audited".
+
+## Severities, rules and baselines
+
+Each finding has a rule id and one of three severities: **error** (users are blocked or the
+page is broken), **warning** (a real defect with a workaround), **info** (worth knowing).
+`npx qa-sweep rules` and [docs/rules.md](docs/rules.md) list all of them.
+
+```json
+{
+  "failOn": "error",
+  "rules": {
+    "layout/clipped-text": "info",
+    "seo/open-graph": "off",
+    "a11y/axe/*": "error",
+    "a11y/axe/region": "warning"
+  }
+}
+```
+
+The most specific key wins (`a11y/axe/region` > `a11y/axe/*` > `a11y/*`).
+
+**Baselines** let an existing app adopt qa-sweep without fixing everything first:
+
+```bash
+npx qa-sweep all --out qa-baseline        # record today's state (commit qa-baseline/results.json)
+npx qa-sweep all --baseline qa-baseline/results.json --only-new   # fail only on new findings
+```
+
+A finding is the same across runs when the check, route, profile, engine, rule and target
+match — a changing pixel count does not make it new. The HTML report marks new findings and
+can filter to them.
+
+## CI and the GitHub Action
 
 ```yaml
 # .github/workflows/qa.yml
 name: QA
-on: pull_request
+on: [pull_request]
 jobs:
   qa:
     runs-on: ubuntu-latest
@@ -342,75 +592,206 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci && npm run build
-      - run: npm start -- --port 3200 &
-      - run: npx wait-on http://127.0.0.1:3200
-      - run: npx qa-sweep browsers --with-deps
-      - run: npx qa-sweep all http://127.0.0.1:3200 --engine both --no-screenshots
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: qa-results, path: qa-results }
+      - run: npm run start -- --port 3000 &
+      - run: npx wait-on http://127.0.0.1:3000
+      - uses: matheusbgodoi/qa-sweep@v1
+        with:
+          url: http://127.0.0.1:3000
+          command: all              # or layout, a11y, perf, …
+          fail-on: error
+          # config: qa-sweep.config.json
+          # checks: layout,a11y,seo
+          # baseline: qa-baseline/results.json
+          # only-new: true
+          # browsers: chromium        # faster if you only need Chromium
 ```
+
+The action installs qa-sweep and the matching browsers (cached by Playwright version), runs
+the command, emits annotations and a job summary, and uploads `qa-results/` as the
+`qa-sweep-report` artifact. Outputs: `exit-code`, `report`.
+
+Any other CI:
+
+```bash
+npx qa-sweep browsers --with-deps
+npx qa-sweep all http://127.0.0.1:3000 --reporter html,junit,sarif --fail-on error
+```
+
+`junit.xml` plugs into GitLab (`artifacts:reports:junit`), Jenkins, CircleCI and Azure
+DevOps. Details, including visual baselines on CI: [references/ci.md](skills/qa-sweep/references/ci.md).
+
+## The agent skill
+
+`skills/qa-sweep/` is a portable [Agent Skill](https://agentskills.io) (`SKILL.md` +
+references) that teaches an AI coding agent the whole QA procedure, not just the CLI:
+
+0. **Scope** — target, surfaces, baseline, platforms, limits (production is read-only).
+1. **Isolate** — fresh clone or `git worktree`, lockfile install, record the SHA.
+2. **Serve like production** — production build on a free port; `doctor`; verify styles load.
+3. **Sign in** — `qa-sweep login`, header/basic auth, or a mock backend with extreme fixtures.
+4. **Configure** — `init`, `discover`, states, redirects, budgets.
+5. **Sweep** — `all`, or one check at a time; slicing for agent harnesses.
+6. **Triage** — reproduce, classify, never drop a "not audited" row.
+7. **Static review in parallel** — code suspicions are leads until the browser confirms them.
+8. **Beyond the CLI** — screen reader and keyboard passes, error paths, real devices, field data.
+9. **Fix → re-measure** — both engines, before/after numbers, `--baseline`.
+10. **Report** — template with severity by user impact.
+11. **CI** — when asked.
+12. **Clean up** — only your own servers, worktrees and session files.
+
+Then just ask your agent: *"run a full QA pass on this project"*, *"check this PR on mobile
+and Safari"*, *"audit accessibility of the signup flow"*.
+
+### Installing the skill
+
+```bash
+npx qa-sweep install              # detected agents, without duplicates
+npx qa-sweep install --dry-run    # show where it would go
+npx qa-sweep install --project    # into ./.claude/skills and ./.agents/skills of this repo
+npx qa-sweep install --agents claude,codex
+npx qa-sweep install --dir ~/my/skills
+npx qa-sweep uninstall            # removes every copy qa-sweep installed
+```
+
+| Agent | Folder | Installed by default |
+|---|---|---|
+| Codex, Gemini CLI, Cursor, Copilot, OpenCode, Cline, Warp… | `~/.agents/skills` (shared) | yes, when any of them is present |
+| Claude Code | `~/.claude/skills` (+ `$CLAUDE_CONFIG_DIR/skills`) | yes, when present |
+| Antigravity | `~/.gemini/config/skills` | yes, when present |
+| Windsurf | `~/.codeium/windsurf/skills` | yes, when present |
+| Goose | `~/.config/goose/skills` | yes, when present |
+| Kiro | `~/.kiro/skills` | yes, when present |
+| Amp | `~/.config/agents/skills` | yes, when present |
+| `codex`, `gemini`, `cursor`, `copilot`, `opencode` own folders | `~/.codex/skills`, `~/.gemini/skills`, … | only with `--agents` or `--all-agents` |
+| `antigravity-legacy`, `antigravity-cli` | `~/.gemini/antigravity/skills`, `~/.gemini/antigravity-cli/skills` | only with `--agents` or `--all-agents` |
+
+Agents that read the shared `~/.agents/skills` would show the skill twice if it were also in
+their own folder, so by default they get one copy. `install` warns about leftover copies
+from older versions; `uninstall` removes every copy that carries qa-sweep's marker and never
+touches a folder it did not create (use `--force` on install to replace one).
+
+**Claude Code plugin**: the repository is also a plugin marketplace:
+
+```text
+/plugin marketplace add matheusbgodoi/qa-sweep
+/plugin install qa-sweep@qa-sweep
+```
+
+**Other tools**: `npx skills add matheusbgodoi/qa-sweep` (the cross-agent `skills` CLI) or
+copy `skills/qa-sweep` into your agent's skills folder.
 
 ## Programmatic API
 
 ```js
-import { mergeConfig, runLayout, runStates } from "qa-sweep";
+import { createRun, finalizeRun, loadConfig, runA11y, runLayout } from "qa-sweep";
 
-const config = mergeConfig({ baseUrl: "http://127.0.0.1:3200", routes: ["/", "/pricing"], engines: ["webkit"] });
-const exitCode = await runLayout(config);
+const { config } = await loadConfig({ cwd: process.cwd() });
+config.routes = ["/", "/pricing"];
+
+// one check, its own report and exit code
+const code = await runLayout(config, { log: console.log });
+
+// several checks into one report
+const run = createRun(config);
+await runLayout(config, { run });
+await runA11y(config, { run });
+const exitCode = finalizeRun(run);
 ```
 
-Also exported: `runRedirects`, `runContentDiff`, `runDoctor`, `runInstall`,
-`runUninstall`, `loadConfig`, `validateConfig`, `layoutFindings`,
-`stateFindings`, `diffTextFragments` and the profile lists.
+Also exported: every `run*` command, `mergeConfig`, `validateConfig`, `defineConfig`,
+`RULES`, `finding`, `applyRuleOverrides`, the profile lists, and the JSON Schema at
+`qa-sweep/schema.json`.
+
+## Performance and scale
+
+- Cost grows with routes × profiles × engines: a layout sweep of 10 routes × 15 profiles is
+  150 page loads. Screenshots dominate wall time; `--no-screenshots` is much faster on re-checks.
+- `--workers 2–4` parallelises pages inside one engine; run **one qa-sweep process at a
+  time** — two processes fight over the CPU and get slower.
+- Slice large runs (`--routes`, `--only`, one check at a time) in environments that suspend
+  background processes between commands, such as some AI agent harnesses.
+- The browser is relaunched automatically if it dies during a long sweep.
 
 ## Troubleshooting
 
-**WebKit pages render unstyled on localhost (Times New Roman, no layout).**
-Your CSP contains `upgrade-insecure-requests`; WebKit applies it even on
-`http://localhost` and the HTTPS requests fail. Keep
-`stripUpgradeInsecureRequests: true` (the default).
+| Symptom | Cause and fix |
+|---|---|
+| `Executable doesn't exist … Run: npx qa-sweep browsers` | Browsers missing or for another Playwright version: run `npx qa-sweep browsers`. |
+| `Nothing is answering at http://…` (exit 2) | The server is not up, or the port is wrong: start it, then `npx qa-sweep doctor <url>`. |
+| Every route says `layout/redirected` | No session: see [Signed-in pages](#signed-in-pages). |
+| Pages look unstyled in screenshots | Static assets not served by the production server, or a CSP `upgrade-insecure-requests` on http (WebKit; stripped by default). Open one page and check. |
+| Every route reports `covered-by-fixed-bar` | A cookie/onboarding banner: pre-dismiss it with `localStorage`, audit it once as a state. |
+| `states/not-triggered` | The trigger's text/role/selector does not match on that profile (often: a desktop-only button). Use `only`, or a `role` + `name` target. |
+| Very slow runs | `--no-screenshots`, fewer profiles, `--workers 2`, check `networkIdleTimeoutMs` for pages that poll. |
+| Linux: browser fails to launch | `npx qa-sweep browsers --with-deps` installs system libraries. |
+| Visual diffs on CI but not locally | Different OS fonts: create baselines on CI. |
+| `perf` numbers vary a lot | Use the production build, close heavy apps, `perf.runs: 5`, compare on the same machine. |
 
-**Unstyled page in both engines with Next.js `output: "standalone"`.** Static
-files are not copied into `.next/standalone` by `next build`. See
-[serving.md](skills/qa-sweep/references/serving.md#nextjs-standalone-copy-the-static-files).
+## Limitations
 
-**Every route says "redirected to /login".** The screens need a session. Use a
-seeded staging account or the [mock backend recipe](skills/qa-sweep/references/mock-backend.md).
+- **Emulation is not a device.** Chromium with a phone viewport is not Chrome on Android, and
+  Playwright WebKit is the Safari *engine*, not iOS Safari (no real virtual keyboard, no
+  safe-area insets, no iOS scrolling physics). Check touch-critical flows on real devices.
+- **Firefox is not supported** for sweeps: it has no mobile emulation in Playwright.
+- **Automated accessibility checks find a subset of barriers.** No tool replaces a keyboard
+  and screen-reader pass.
+- **Lab performance is not field performance**; INP needs real users.
+- **`security` is hygiene, not a pentest.** It cannot find injection, authorization or logic flaws.
+- It audits what it is pointed at: routes, states and profiles you configure. `discover`
+  helps find routes; states need you to describe the interactions.
 
-**Every route reports "still covered by" a cookie banner.** Pre-dismiss it with
-`localStorage` and audit the banner once as its own state.
+## How it compares
 
-**The sweep never finishes inside an agent.** Some harnesses suspend background
-processes between tool calls. Slice the run: `--routes /a,/b,/c` or `--only …`.
+| | qa-sweep | Lighthouse / LHCI | axe / pa11y | BackstopJS / Playwright snapshots | linkinator |
+|---|---|---|---|---|---|
+| Responsive layout defects across many devices | ✅ measured | — | — | screenshots only | — |
+| WebKit (Safari engine) | ✅ | — | partial | ✅ | — |
+| States after interaction (dialogs, menus) | ✅ | — | scripted | scripted | — |
+| Accessibility | axe + 6 probes | subset of axe | ✅ | — | — |
+| Core Web Vitals | lab | ✅ (more audits) | — | — | — |
+| SEO / security headers | ✅ | partial | — | — | — |
+| Links and failed assets | ✅ | — | — | — | ✅ |
+| Visual regression | ✅ | — | — | ✅ | — |
+| Baselines, JUnit, SARIF, annotations | ✅ | partial | partial | partial | partial |
+| Procedure for AI agents | ✅ skill | — | — | — | — |
 
-**"The chromium browser for Playwright X is not installed".** Run
-`npx qa-sweep browsers`. It downloads the builds for the exact Playwright
-version qa-sweep uses — a bare `npx playwright install` may fetch a different
-version whose browsers do not match. On CI/Linux add `--with-deps`.
+qa-sweep is not a replacement for a test suite you write (Playwright Test, Cypress) — it is
+the broad, zero-test-code sweep you run on every app, every release.
 
-**"Nothing is answering at …".** The sweep checks the server before launching
-any browser. Start the production build first (see
-[serving.md](skills/qa-sweep/references/serving.md)).
+## FAQ
 
-**The iOS Simulator will not load `http://localhost`.** It forces HTTPS. Use
-`--engine webkit` locally and the simulator for HTTPS deployments — see
-[native-and-desktop.md](skills/qa-sweep/references/native-and-desktop.md).
+**Does it need my source code?** No. Anything with a URL works; the code is only needed to
+serve it locally. The agent skill uses the code for static review.
 
-## Development
+**Can I run it against production?** Yes, read-only checks are safe, but the crawler follows
+links: put logout/delete URLs in `links.ignore`, and never configure states that submit real
+forms.
+
+**Why Node 22.12+?** `@axe-core/playwright` 4.14, used for the accessibility checks, requires it.
+
+**Where do the browsers go?** Playwright's cache (`~/Library/Caches/ms-playwright`,
+`~/.cache/ms-playwright`, `%USERPROFILE%\AppData\Local\ms-playwright`). Set
+`PLAYWRIGHT_BROWSERS_PATH` to change it.
+
+**Does it send data anywhere?** No telemetry. It talks only to the URLs you give it (and
+external links when `links.external` is on).
+
+**Monorepos / several apps?** One config per app (`--config apps/web/qa-sweep.config.json`).
+
+## Contributing
+
+Bug reports with a minimal HTML reproduction are the most valuable contribution: a false
+positive or a missed defect becomes a fixture and a test. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 git clone https://github.com/matheusbgodoi/qa-sweep && cd qa-sweep
-npm install
-node bin/qa-sweep.js browsers
-npm run lint                 # Biome
-npm test                     # unit tests (node:test)
-npm run test:integration     # real Chromium + WebKit against fixture pages with planted defects
+npm ci && npx playwright install chromium webkit
+npm run test:all      # lint + docs + unit + integration (real browsers)
 ```
 
-The integration fixtures in [`test/fixtures`](test/fixtures) contain one page per
-defect class; each rule is proven to fire on a broken page and stay quiet on a
-clean one. Contributions are welcome — please add a fixture with every new rule.
+## Security
+
+Please report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ## License
 

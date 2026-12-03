@@ -1,16 +1,28 @@
 {
   "name": "qa-sweep",
-  "version": "0.1.0",
-  "description": "Evidence-first QA for web apps: responsive layout sweeps across real phone, tablet and desktop profiles in Chromium and WebKit, interaction-state audits, content diffs and redirect checks — plus a portable QA skill for Claude Code, Codex, Antigravity and any agent that reads SKILL.md.",
+  "version": "1.0.0",
+  "description": "Evidence-first QA for web apps in real browsers: responsive layout across phone, tablet and desktop in Chromium and WebKit, interaction states, accessibility (axe-core WCAG 2.2 + probes axe cannot do), Core Web Vitals, SEO, security headers, broken links, visual regression and content diffs \u2014 with HTML, JUnit, SARIF and GitHub reports, plus a portable QA skill for Claude Code, Codex, Gemini, Cursor, Antigravity and any agent that reads SKILL.md.",
   "keywords": [
     "qa",
+    "testing",
     "playwright",
     "responsive",
     "mobile",
     "webkit",
     "safari",
     "accessibility",
-    "layout",
+    "a11y",
+    "wcag",
+    "axe-core",
+    "core-web-vitals",
+    "lighthouse-alternative",
+    "seo",
+    "security-headers",
+    "broken-links",
+    "visual-regression",
+    "sarif",
+    "junit",
+    "github-action",
     "claude-code",
     "codex",
     "agent-skill",
@@ -31,28 +43,41 @@
     "qa-sweep": "bin/qa-sweep.js"
   },
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./schema.json": "./schema/qa-sweep.schema.json",
+    "./package.json": "./package.json"
   },
   "files": [
     "bin",
     "src",
+    "schema",
     "skills",
     "examples",
+    "docs",
+    "action.yml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "test": "node --test test/unit/*.test.js",
     "test:integration": "node --test --test-concurrency=1 test/integration/*.test.js",
-    "test:all": "npm run lint && npm test && npm run test:integration",
+    "test:all": "npm run lint && npm run docs:check && npm test && npm run test:integration",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome check --write .",
+    "docs": "node scripts/generate-docs.js",
+    "docs:check": "node scripts/generate-docs.js && git diff --exit-code -- docs/rules.md",
+    "prepublishOnly": "npm run lint && npm test"
   },
   "dependencies": {
-    "playwright": "^1.64.1"
+    "@axe-core/playwright": "^4.14.1",
+    "ajv": "^8.20.0",
+    "pixelmatch": "^7.2.0",
+    "playwright": "^1.64.1",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10"

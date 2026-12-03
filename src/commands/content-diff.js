@@ -5,8 +5,10 @@ import {
   gotoAndSettle,
   joinUrl,
 } from "../lib/browser.js";
+import { runCheck } from "../lib/command.js";
 import { diffTextFragments } from "../lib/findings.js";
-import { writeReport } from "../lib/report.js";
+import { recordSection } from "../lib/report.js";
+import { finding } from "../lib/rules.js";
 
 const MAX_LISTED = 25;
 
@@ -15,42 +17,46 @@ const MAX_LISTED = 25;
  * on two servers and compares the VISIBLE text. Classes, attributes and
  * structure are ignored — only what a person reads.
  *
- * @param {ReturnType<typeof import("../lib/config.js").mergeConfig>} config
- * @param {{ baselineUrl: string, candidateUrl: string, log?: (line: string) => void }} options
+ * @param {Record<string, any>} config
+ * @param {{ baselineUrl: string, candidateUrl: string, log?: (line: string) => void, run?: import("../lib/report.js").Run }} options
  */
-export async function runContentDiff(config, { baselineUrl, candidateUrl, log = console.log }) {
-  const routes = config.contentDiff.routes ?? config.routes;
-  const viewport = { width: config.contentDiff.width, height: config.contentDiff.height };
-  log(`→ content-diff · ${routes.length} route(s) · ${baselineUrl} vs ${candidateUrl}`);
+export function runContentDiff(config, { baselineUrl, candidateUrl, ...io }) {
+  return runCheck(config, io, async (run, log) => {
+    const routes = config.contentDiff.routes ?? config.routes;
+    const viewport = { width: config.contentDiff.width, height: config.contentDiff.height };
+    log(`→ content-diff · ${routes.length} route(s) · ${baselineUrl} vs ${candidateUrl}`);
+    await assertServerReachable(baselineUrl);
+    await assertServerReachable(candidateUrl);
 
-  await assertServerReachable(baselineUrl);
-  await assertServerReachable(candidateUrl);
-  const browser = await createResilientBrowser("chromium");
-  const rows = [];
-  try {
-    for (const route of routes) {
-      const baseline = await readVisibleText(browser, joinUrl(baselineUrl, route), viewport, config);
-      const candidate = await readVisibleText(browser, joinUrl(candidateUrl, route), viewport, config);
-      rows.push({ heading: route, findings: describeDiff(baseline, candidate), raw: { route } });
+    const browser = await createResilientBrowser("chromium");
+    const rows = [];
+    try {
+      for (const route of routes) {
+        const baseline = await readVisibleText(browser, joinUrl(baselineUrl, route), viewport, config);
+        const candidate = await readVisibleText(browser, joinUrl(candidateUrl, route), viewport, config);
+        rows.push({
+          heading: route,
+          route,
+          url: joinUrl(candidateUrl, route),
+          findings: describeDiff(baseline, candidate),
+        });
+      }
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
-  }
-  return writeReport({ outDir: config.outDir, name: "content-diff", title: "Visible content diff", rows, log })
-    .failing === 0
-    ? 0
-    : 1;
+    recordSection(run, { command: "content-diff", name: "content-diff", title: "Visible content diff", rows }, log);
+  });
 }
 
 function describeDiff(baseline, candidate) {
   if (baseline.failure || candidate.failure)
-    return [`FAILED: ${baseline.failure ?? ""} ${candidate.failure ?? ""}`.trim()];
+    return [finding("run/failed", `${baseline.failure ?? ""} ${candidate.failure ?? ""}`.trim())];
   const { removed, added } = diffTextFragments(baseline.fragments, candidate.fragments);
-  const list = (sign, items) => [
-    ...items.slice(0, MAX_LISTED).map((t) => `${sign} ${t.slice(0, 140)}`),
-    ...(items.length > MAX_LISTED ? [`… and ${items.length - MAX_LISTED} more`] : []),
+  const list = (rule, sign, items) => [
+    ...items.slice(0, MAX_LISTED).map((t) => finding(rule, `${sign} ${t.slice(0, 140)}`, { target: t.slice(0, 80) })),
+    ...(items.length > MAX_LISTED ? [finding(rule, `… and ${items.length - MAX_LISTED} more`)] : []),
   ];
-  return [...list("REMOVED −", removed), ...list("ADDED +", added)];
+  return [...list("content/removed", "REMOVED −", removed), ...list("content/added", "ADDED +", added)];
 }
 
 async function readVisibleText(browser, url, viewport, config) {

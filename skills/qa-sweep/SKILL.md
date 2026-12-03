@@ -1,6 +1,12 @@
 ---
 name: qa-sweep
-description: Run an evidence-first QA pass on any web app, landing page or web-based product — clone or check out the code in isolation, serve it like production, mock the backend when auth blocks the screens, sweep every route across real phone/tablet/desktop profiles in Chromium and WebKit (Safari), audit dialogs and menus opened by interaction, verify redirects and content parity, then write a measured report and clean up. Use when asked to QA, test, audit, review or "check mobile/desktop" for a project, branch, PR or deploy, or before a release.
+description: Run an evidence-first QA pass on any web app, landing page or web-based product — check out the code in isolation, serve it like production, sign in or mock the backend, then measure in real browsers (Chromium and WebKit/Safari) — responsive layout on phones, tablets and desktops, dialogs and menus opened by interaction, accessibility (axe-core WCAG 2.2 AA plus text spacing, reflow, keyboard focus, reduced motion), Core Web Vitals, SEO metadata, security headers, broken links, visual regression, redirects and content parity — and write a measured report, then clean up. Use when asked to QA, test, audit, review or "check mobile/desktop/accessibility/performance" for a project, branch, PR or deploy, or before a release.
+license: MIT
+compatibility: Needs Node.js 22.12+ and network access to download Playwright browsers once (npx qa-sweep browsers). Works in any agent that can run shell commands.
+metadata:
+  author: Matheus Godoi
+  homepage: https://github.com/matheusbgodoi/qa-sweep
+  version: "1.0.0"
 ---
 
 # qa-sweep — evidence-first QA
@@ -9,9 +15,10 @@ Every finding in a QA report must be **measured in a real browser**, reproducibl
 with one command, and re-measured after the fix. Opinions, code-reading guesses
 and screenshots that cannot be regenerated are not findings.
 
-The `qa-sweep` CLI does the mechanical measuring. This skill is the procedure
+The `qa-sweep` CLI does the mechanical measuring; this skill is the procedure
 around it. Run it with `npx qa-sweep <command>` (no install needed) or a local
-`node_modules/.bin/qa-sweep`.
+`node_modules/.bin/qa-sweep`. `npx qa-sweep --help` lists every command and flag;
+`npx qa-sweep rules` lists every rule id a finding can carry.
 
 ## 0. Scope — before touching anything
 
@@ -22,9 +29,11 @@ Write down, in the report draft:
 - **Baseline** to compare against (usually `main` or the last release), if any.
 - **Platforms promised** by the product. Default matrix: 320–440px phones, iPad portrait,
   1366/1440/1512/1920 desktops, Chromium **and** WebKit.
+- **Checks that matter** for this product (all are on by default except `visual`):
+  layout, states, a11y, perf, seo, security, links, redirects, visual, content-diff.
 - **Limits**: production is read-only; never create real orders, messages, payments or
-  account changes; never use real customer data; never commit secrets or evidence that
-  contains them.
+  account changes; never use real customer data; never commit secrets, session files
+  or evidence that contains them.
 
 ## 1. Get the code — isolated
 
@@ -43,12 +52,14 @@ git worktree add ../qa-main main   # baseline, if comparing
 Install with the lockfile's tool (`npm ci`, `pnpm i --frozen-lockfile`, `yarn --immutable`,
 `bun i --frozen-lockfile`). Record the exact commit SHA in the report.
 
+QA of a deployed URL only (no code)? Skip to step 2's checks with `npx qa-sweep doctor <url>`.
+
 ## 2. Serve it like production
 
 QA the **production build**, not the dev server: dev mode hides minification,
-static-export, CSP and caching bugs. Use a free port and a separate build output
-so you never overwrite someone else's build. Details and framework recipes:
-[references/serving.md](references/serving.md).
+static-export, CSP and caching bugs, and its performance numbers are meaningless.
+Use a free port and a separate build output so you never overwrite someone
+else's build. Framework recipes: [references/serving.md](references/serving.md).
 
 Then confirm the environment before sweeping:
 
@@ -64,48 +75,83 @@ it by default).
 
 ## 3. Unblock signed-in screens
 
-If most of the product needs a session and the backend is expensive to run,
-stand up a **mock backend** that returns typed fixtures with layout-breaking
-extremes. Run one mock per role (customer, admin…) because many apps redirect
-each role away from the other's screens. Recipe and pitfalls:
-[references/mock-backend.md](references/mock-backend.md).
+Pick one, in this order of preference:
 
-Alternatively use a seeded staging account — never a real customer's.
+1. **Real session, test account**: `npx qa-sweep login <url> --route /login` opens a
+   visible browser; sign in by hand (SSO and 2FA work), press Enter, and the session is
+   saved to `.auth/qa-sweep.json`. Use it with `--storage-state .auth/qa-sweep.json` or
+   `auth.storageState` in the config. Make sure `.auth/` is git-ignored.
+2. **Header/basic auth** for preview deployments: `auth.headers` (sent only to the
+   app's own origin) or `auth.httpCredentials`, with secrets as `${ENV_VAR}` in the config.
+3. **Mock backend** when the backend is expensive to run: typed fixtures with
+   layout-breaking extremes, one mock per role. Recipe: [references/mock-backend.md](references/mock-backend.md).
+
+Details, sessionStorage apps and pitfalls: [references/auth.md](references/auth.md).
+Never use a real customer's account.
 
 ## 4. Configure
 
 ```bash
-npx qa-sweep init        # writes qa-sweep.config.json
+npx qa-sweep init                          # starter qa-sweep.config.json (with $schema for autocomplete)
+npx qa-sweep discover --write routes.json  # routes from sitemap.xml + crawl, to paste into "routes"
 ```
 
 Fill in: every route (public, customer, admin — separate route files are fine),
 `localStorage` keys that dismiss first-visit banners (audit the banner itself
 separately), interaction `states` (menus, sheets, confirm dialogs, editors in
-modals) and expected `redirects`/404s. Full reference: the project README.
+modals, form errors), expected `redirects`/404s, perf `budgets`, and `rules`
+overrides for accepted findings. The config is validated strictly: a typo is an
+error, not a silently ignored key. Full reference: the project README.
 
 ## 5. Sweep
 
-Run **one sweep at a time** — parallel sweeps saturate the browser and take
-longer than serial ones.
+```bash
+npx qa-sweep all --engine both        # every check in "checks", one HTML report
+```
+
+or one check at a time — run them **one at a time**, parallel sweeps saturate the browser:
 
 ```bash
-npx qa-sweep redirects                  # status codes and Location headers
-npx qa-sweep layout --engine both       # routes × profiles, Chromium + WebKit
-npx qa-sweep states --engine both       # dialogs/sheets/menus after interaction
+npx qa-sweep redirects                # status codes and Location headers
+npx qa-sweep layout --engine both     # routes × profiles: overflow, tap targets, iOS zoom, fixed bars, clipped text
+npx qa-sweep layout --orientation landscape       # phones and tablets turned sideways
+npx qa-sweep layout --pseudo-locale accented      # ~40% longer, accented text: i18n truncation
+npx qa-sweep layout --pseudo-locale rtl           # dir=rtl: physical left/right CSS
+npx qa-sweep states --engine both     # dialogs/sheets/menus after interaction (+ axe inside them)
+npx qa-sweep a11y                     # axe WCAG 2.2 AA + text spacing, reflow, focus, traps, motion, dark mode
+npx qa-sweep perf                     # LCP/CLS/TBT/FCP, mobile throttled, median of 3, images, weight
+npx qa-sweep seo                      # title, description, canonical, robots, OG, JSON-LD, sitemap
+npx qa-sweep security                 # headers, cookie flags, public source maps
+npx qa-sweep links                    # crawl: broken links, failed requests, mixed content
+npx qa-sweep visual                   # screenshot baselines + pixel diff (first run creates baselines)
 npx qa-sweep content-diff <baseline-url> <candidate-url>   # redesigns: proves no copy changed
 ```
 
-**Inside an agent harness that suspends background processes between calls,
-slice the run**: ~3 routes per call (`--routes /a,/b,/c`) or a few states
-(`--only menu,checkout`). Full lists never finish there.
+Open `qa-results/index.html`: findings by severity, filterable by check and text,
+with screenshots. `results.json` has everything machine-readable.
 
+**Inside an agent harness that suspends background processes between calls,
+slice the run**: ~3 routes per call (`--routes /a,/b,/c`), a few states
+(`--only menu,checkout`) or one check at a time. Full lists may not finish there.
 On re-checks after fixes, add `--no-screenshots`: screenshots dominate wall time.
 
-What each sweep measures and what it deliberately ignores:
-[references/pitfalls.md](references/pitfalls.md). Read it before calling
-anything a false positive.
+What each check measures, what it deliberately ignores, and the known false
+positives: [references/pitfalls.md](references/pitfalls.md). Accessibility and
+performance specifics: [references/accessibility.md](references/accessibility.md),
+[references/performance.md](references/performance.md). Read them before calling
+anything a false positive — or a pass.
 
-## 6. Read the code in parallel — then verify in the browser
+## 6. Triage every finding
+
+For each finding, in the HTML report or `results.json`:
+
+1. **Reproduce** it: open the route at that profile and engine, look at the screenshot.
+2. **Classify**: real defect, accepted (document why, then `rules: { "<id>": "off" }` or
+   lower its severity), or a tool false positive (report it upstream with a minimal page).
+3. **Never drop a "NOT audited" / `run/failed` / `states/not-triggered` row**: something
+   was not checked. Fix the config or the environment and rerun.
+
+## 7. Read the code in parallel — then verify in the browser
 
 While sweeps run, read the code by cluster (app shell/navigation, design-system
 primitives, each feature area, auth/legal/error pages, admin). Each static
@@ -113,35 +159,51 @@ suspicion is a **lead, not a finding**: reproduce it in the browser before it
 enters the report. Record leads that did not reproduce, with why — that is part
 of the evidence. Checklist: [references/static-review.md](references/static-review.md).
 
-## 7. Beyond the viewport
+## 8. Beyond what the CLI measures
 
-The CLI covers responsive web layout. Also cover, as the product requires:
+Automated checks find a fraction of real problems (for accessibility, roughly a third
+to a half). Also cover, as the product requires:
 
-- Keyboard-only navigation, visible focus, Escape/Enter behaviour, screen-reader labels.
+- **Screen reader pass** on the key flows (VoiceOver on iOS/macOS, NVDA or TalkBack):
+  names, order, announcements of errors and route changes.
+- **Keyboard-only** walkthrough of the key flows end to end (the CLI checks focus is
+  visible and moves; it cannot judge whether the order makes sense).
 - First-visit flows (cookie banners, onboarding, legal acceptance gates).
-- Error paths: 4xx/5xx from the backend, empty states, very long names, 5-digit counts.
-- Native shells, desktop apps, real iOS/Android devices:
+- Error paths: 4xx/5xx from the backend, offline, empty states, very long names, 5-digit counts.
+- Real devices for anything touch- or keyboard-critical; native shells and desktop apps:
   [references/native-and-desktop.md](references/native-and-desktop.md).
+- Field performance (CrUX / RUM) — lab numbers are for regressions, not for what users feel.
 
-## 8. Fix → re-measure
+## 9. Fix → re-measure
 
-For every fix: rerun the exact sweep slice that found it and attach before/after
+For every fix: rerun the exact slice that found it and attach before/after
 numbers. A fix is done only when the measurement is clean in **both** engines.
+Keep the first run's `qa-results/results.json` as a baseline and rerun with
+`--baseline <old>/results.json` to see which findings are new and which are gone.
 
-## 9. Report
+## 10. Report
 
 Use [references/report-template.md](references/report-template.md). Severity
 reflects user impact (who, how often, can they recover), not how the code looks.
-Each finding: where (route @ profile @ engine), what was measured, impact, fix,
-re-measurement. Keep the `qa-results/*.json` and screenshots next to the report.
+Each finding: where (route @ profile @ engine), the rule id, what was measured,
+impact, fix, re-measurement. Keep `qa-results/` (HTML, JSON, screenshots) next
+to the report.
 
-## 10. Clean up — only your own residue
+## 11. Put it in CI (optional, when asked)
+
+The same config runs in CI with the GitHub Action or plain `npx`, with JUnit,
+SARIF and GitHub annotations, and `--baseline` + `--only-new` so a legacy app
+can adopt it without fixing everything first: [references/ci.md](references/ci.md).
+
+## 12. Clean up — only your own residue
 
 Stop the servers and mocks you started, remove the worktrees/clones you created
-(`git worktree remove ../qa-<branch>`), delete temporary build outputs. Do not
-touch other people's servers, branches, stashes or data.
+(`git worktree remove ../qa-<branch>`), delete temporary build outputs and any
+session file you created for this task. Do not touch other people's servers,
+branches, stashes or data.
 
 ## Exit codes
 
-Every command exits `0` when clean and `1` when something needs action, `2` on
-usage/config errors — safe to wire into CI as-is.
+`0` clean · `1` findings at or above `failOn` (default `warning`) · `2` usage,
+config or setup problem (server not answering, browser missing, invalid config).
+Safe to wire into CI as-is.

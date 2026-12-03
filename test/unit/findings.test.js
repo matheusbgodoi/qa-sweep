@@ -15,6 +15,8 @@ const cleanMeasurement = {
   clippedText: [],
 };
 
+const rules = (findings) => findings.map((f) => f.rule);
+
 const layoutResult = (overrides) => ({
   route: "/",
   finalPath: "/",
@@ -43,12 +45,20 @@ describe("layoutFindings", () => {
         errors: ["boom"],
       }),
     );
-    assert.deepEqual(findings, [
-      "redirected to /login",
-      "horizontal scroll (document 700px > viewport 375px)",
-      "overflows the viewport: div.banner +325px",
-      "console: boom",
-    ]);
+    assert.deepEqual(
+      findings.map(({ rule, severity, message }) => ({ rule, severity, message })),
+      [
+        { rule: "layout/redirected", severity: "warning", message: "redirected to /login" },
+        {
+          rule: "layout/horizontal-scroll",
+          severity: "error",
+          message: "horizontal scroll (document 700px > viewport 375px)",
+        },
+        { rule: "layout/overflow", severity: "error", message: "overflows the viewport: div.banner +325px" },
+        { rule: "page/console-error", severity: "warning", message: "console: boom" },
+      ],
+    );
+    assert.equal(findings[2].target, "div.banner", "the target makes the finding's fingerprint stable");
   });
 
   it("applies tap-target and iOS-zoom rules only to touch profiles", () => {
@@ -57,7 +67,10 @@ describe("layoutFindings", () => {
       smallTargets: [{ target: "button", w: 30, h: 20 }],
       iosZoomInputs: [{ target: "input", px: 12 }],
     };
-    assert.equal(layoutFindings(layoutResult({ measurement })).length, 2);
+    assert.deepEqual(rules(layoutFindings(layoutResult({ measurement }))), [
+      "layout/tap-target",
+      "layout/ios-input-zoom",
+    ]);
     assert.deepEqual(layoutFindings(layoutResult({ measurement, touch: false })), []);
   });
 });
@@ -85,7 +98,10 @@ describe("stateFindings", () => {
   };
 
   it("never treats an untriggered state as clean", () => {
-    assert.match(stateFindings({ ...base, triggered: false }).join(), /NOT audited/);
+    const [finding] = stateFindings({ ...base, triggered: false });
+    assert.equal(finding.rule, "states/not-triggered");
+    assert.equal(finding.severity, "error");
+    assert.match(finding.message, /NOT audited/);
   });
 
   it("flags a tall dialog that does not scroll and hides its controls", () => {
@@ -97,9 +113,11 @@ describe("stateFindings", () => {
       offscreen: [{ target: "button «Confirm»", top: 1300 }],
     };
     const findings = stateFindings({ ...base, measurement, escapeCloses: false });
-    assert.ok(findings.some((f) => f.includes("does NOT scroll")));
-    assert.ok(findings.some((f) => f.includes("unreachable control")));
-    assert.ok(findings.includes("Escape does not close the dialog"));
+    assert.deepEqual(rules(findings), [
+      "states/dialog-no-scroll",
+      "states/unreachable-control",
+      "states/escape-does-not-close",
+    ]);
   });
 
   it("does not flag below-the-fold controls on a regular page", () => {
@@ -133,8 +151,13 @@ describe("redirectFindings", () => {
 
   it("reports wrong status and location", () => {
     assert.deepEqual(
-      redirectFindings({ status: 302, location: "/other" }, { path: "/old", status: 308, location: "/new" }, base),
-      ["expected 308, got 302", "expected Location /new, got /other"],
+      redirectFindings({ status: 302, location: "/other" }, { path: "/old", status: 308, location: "/new" }, base).map(
+        (f) => [f.rule, f.message],
+      ),
+      [
+        ["redirects/status", "expected 308, got 302"],
+        ["redirects/location", "expected Location /new, got /other"],
+      ],
     );
   });
 });

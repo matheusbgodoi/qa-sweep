@@ -33,11 +33,13 @@ const configFor = (overrides) => {
     networkIdleTimeoutMs: 500,
     settleMs: 100,
     profiles: { chromium: [PHONE, LAPTOP], states: [PHONE] },
+    checks: ["layout", "states"],
     ...overrides,
   });
   return config;
 };
 const readJson = (config, name) => JSON.parse(readFileSync(join(config.outDir, `${name}.json`), "utf8"));
+const text = (row) => row.findings.map((f) => `${f.rule}: ${f.message}`).join("\n");
 
 describe("layout", () => {
   it("passes a clean page on phone and laptop", async () => {
@@ -49,25 +51,25 @@ describe("layout", () => {
     const config = configFor({ routes: ["/broken"] });
     assert.equal(await runLayout(config, { log: silent }), 1);
     const [phone] = readJson(config, "layout-chromium");
-    const text = phone.findings.join("\n");
-    assert.match(text, /horizontal scroll/);
-    assert.match(text, /overflows the viewport: div\.wide-banner/);
-    assert.match(text, /tap target too small: button\.tiny/);
-    assert.match(text, /iOS zooms on focus .* input\.small-input 12px/);
-    assert.match(text, /text clipped without ellipsis: div\.clip/);
+    const found = text(phone);
+    assert.match(found, /layout\/horizontal-scroll: horizontal scroll/);
+    assert.match(found, /layout\/overflow: overflows the viewport: div\.wide-banner/);
+    assert.match(found, /layout\/tap-target: tap target too small: button\.tiny/);
+    assert.match(found, /layout\/ios-input-zoom: iOS zooms on focus .* input\.small-input 12px/);
+    assert.match(found, /layout\/clipped-text: text clipped without ellipsis: div\.clip/);
   });
 
   it("flags a control a fixed tab bar still covers at the end of scroll", async () => {
     const config = configFor({ routes: ["/covered"] });
     assert.equal(await runLayout(config, { log: silent }), 1);
     const [phone] = readJson(config, "layout-chromium");
-    assert.match(phone.findings.join("\n"), /still covered by nav\.tabbar .*button\.last/);
+    assert.match(text(phone), /still covered by nav\.tabbar .*button\.last/);
   });
 
   it("reports redirects and console 404s as findings", async () => {
     const config = configFor({ routes: ["/old"], profiles: { chromium: [LAPTOP] } });
     assert.equal(await runLayout(config, { log: silent }), 1);
-    assert.match(readJson(config, "layout-chromium")[0].findings.join(), /redirected to \/clean/);
+    assert.match(text(readJson(config, "layout-chromium")[0]), /redirected to \/clean/);
   });
 
   it("runs on WebKit with real device descriptors", async () => {
@@ -114,10 +116,10 @@ describe("states", () => {
       states: [{ name: "settings", route: "/dialog", steps: [{ click: { text: "Open settings" } }] }],
     });
     assert.equal(await runStates(config, { log: silent }), 1);
-    const text = readJson(config, "states-chromium")[0].findings.join("\n");
-    assert.match(text, /does NOT scroll/);
-    assert.match(text, /unreachable control in the dialog: button\.confirm/);
-    assert.match(text, /Escape does not close/);
+    const found = text(readJson(config, "states-chromium")[0]);
+    assert.match(found, /does NOT scroll/);
+    assert.match(found, /unreachable control in the dialog: button\.confirm/);
+    assert.match(found, /Escape does not close/);
   });
 
   it("passes a native <dialog> that scrolls and closes on Escape", async () => {
@@ -132,7 +134,7 @@ describe("states", () => {
       states: [{ name: "ghost", route: "/clean", steps: [{ click: { text: "No such button" } }] }],
     });
     assert.equal(await runStates(config, { log: silent }), 1);
-    assert.match(readJson(config, "states-chromium")[0].findings.join(), /NOT audited/);
+    assert.match(text(readJson(config, "states-chromium")[0]), /NOT audited/);
   });
 });
 

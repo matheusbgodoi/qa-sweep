@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -91,15 +92,31 @@ export async function createResilientBrowser(engineName) {
 }
 
 /**
- * Creates a context with the QA hygiene every run needs.
+ * Creates a context with the QA hygiene every run needs: auth, pre-seeded
+ * storage, same-origin headers and the WebKit CSP fix.
  *
  * @param {import("playwright").Browser} browser
  * @param {Record<string, any>} contextOptions
- * @param {{ stripUpgradeInsecureRequests: boolean, localStorage: Record<string, string> }} config
+ * @param {Record<string, any>} config
+ * @param {{ intercept?: boolean }} [options] intercept=false keeps the HTTP cache intact (performance runs)
  */
-export async function createQaContext(browser, contextOptions, config) {
-  const context = await browser.newContext(contextOptions);
-  if (config.stripUpgradeInsecureRequests) await stripUpgradeInsecureRequests(context);
+export async function createQaContext(browser, contextOptions, config, { intercept = true } = {}) {
+  const auth = config.auth ?? {};
+  const origin = safeOrigin(config.baseUrl);
+  if (auth.storageState && !existsSync(auth.storageState))
+    throw new SetupError(`auth.storageState not found: ${auth.storageState}. Create it with: npx qa-sweep login`);
+  const context = await browser.newContext({
+    ...contextOptions,
+    ...(auth.storageState ? { storageState: auth.storageState } : {}),
+    ...(auth.httpCredentials ? { httpCredentials: { ...auth.httpCredentials, origin } } : {}),
+  });
+
+  const headers = auth.headers ?? {};
+  const strip = intercept && config.stripUpgradeInsecureRequests;
+  const addHeaders = Object.keys(headers).length > 0;
+  if (strip || addHeaders)
+    await context.route("**/*", (route) => handleRoute(route, { origin, headers, strip, addHeaders }));
+
   const entries = Object.entries(config.localStorage ?? {});
   if (entries.length) {
     await context.addInitScript((pairs) => {
@@ -114,6 +131,29 @@ export async function createQaContext(browser, contextOptions, config) {
 }
 
 /**
+ * One handler for every request:
+ * - auth headers go ONLY to the app's own origin, never to analytics or CDNs;
+ * - documents lose `upgrade-insecure-requests` (see stripUpgradeInsecureRequests).
+ */
+async function handleRoute(route, { origin, headers, strip, addHeaders }) {
+  const request = route.request();
+  const merged = addHeaders && safeOrigin(request.url()) === origin ? { ...request.headers(), ...headers } : undefined;
+  if (!strip || request.resourceType() !== "document") return route.continue(merged ? { headers: merged } : undefined);
+  try {
+    // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
+    // them itself and page.url() still reveals the redirect. Following them
+    // here would silently serve the target's body under the original URL.
+    const response = await route.fetch({ maxRedirects: 0, ...(merged ? { headers: merged } : {}) });
+    const responseHeaders = { ...response.headers() };
+    const csp = responseHeaders["content-security-policy"];
+    if (csp) responseHeaders["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
+    await route.fulfill({ response, headers: responseHeaders });
+  } catch {
+    await route.continue(merged ? { headers: merged } : undefined).catch(() => {});
+  }
+}
+
+/**
  * Removes only `upgrade-insecure-requests`, only from document responses.
  *
  * WebKit honours that directive on http://localhost and upgrades CSS, JS and
@@ -124,21 +164,40 @@ export async function createQaContext(browser, contextOptions, config) {
  * @param {import("playwright").BrowserContext} context
  */
 export async function stripUpgradeInsecureRequests(context) {
-  await context.route("**/*", async (route) => {
-    if (route.request().resourceType() !== "document") return route.continue();
-    try {
-      // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
-      // them itself and page.url() still reveals the redirect. Following them
-      // here would silently serve the target's body under the original URL.
-      const response = await route.fetch({ maxRedirects: 0 });
-      const headers = { ...response.headers() };
-      const csp = headers["content-security-policy"];
-      if (csp) headers["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
-      await route.fulfill({ response, headers });
-    } catch {
-      await route.continue().catch(() => {});
+  await context.route("**/*", (route) =>
+    handleRoute(route, { origin: null, headers: {}, strip: true, addHeaders: false }),
+  );
+}
+
+/** @param {string} url */
+export function safeOrigin(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs `task` over `items` with at most `limit` in flight, preserving order.
+ *
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} limit
+ * @param {(item: T, index: number) => Promise<R>} task
+ * @returns {Promise<R[]>}
+ */
+export async function mapPool(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index], index);
     }
-  });
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return results;
 }
 
 /**

@@ -4,10 +4,13 @@ import { CONFIG_FILE } from "../lib/config.js";
 
 /** A starter config: realistic enough to edit, valid as-is. */
 export const STARTER_CONFIG = {
+  $schema: "https://unpkg.com/qa-sweep@1/schema/qa-sweep.schema.json",
   baseUrl: "http://127.0.0.1:3000",
   routes: ["/", "/login", "/settings"],
   engines: ["chromium", "webkit"],
   outDir: "qa-results",
+  checks: ["redirects", "seo", "security", "layout", "states", "a11y", "links", "perf"],
+  failOn: "warning",
   localStorage: { "cookie-consent": "dismissed" },
   states: [
     {
@@ -32,6 +35,7 @@ export function runInit({ cwd = process.cwd(), force = false, log = console.log 
     return 1;
   }
   writeFileSync(file, `${JSON.stringify(STARTER_CONFIG, null, 2)}\n`);
-  log(`✓ Wrote ${file}. Edit routes, states and redirects, then run: npx qa-sweep all`);
+  log(`✓ Wrote ${file}. Edit routes, states and redirects, then run: npx qa-sweep doctor && npx qa-sweep all`);
+  log("  Tip: npx qa-sweep discover --write routes.json lists the routes from your sitemap and links.");
   return 0;
 }

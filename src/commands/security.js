@@ -1,0 +1,102 @@
+import { assertServerReachable, createResilientBrowser, joinUrl, safeOrigin } from "../lib/browser.js";
+import { runCheck } from "../lib/command.js";
+import { loadDocument } from "../lib/document.js";
+import { recordSection } from "../lib/report.js";
+import { finding } from "../lib/rules.js";
+
+const SESSION_COOKIE = /sess|auth|token|sid|jwt|login/i;
+
+/**
+ * Security hygiene visible from the outside: response headers (CSP, HSTS,
+ * nosniff, clickjacking protection, Referrer-Policy), cookie flags and public
+ * source maps. Not a penetration test — run it against a production-like
+ * server, because dev servers rarely send these headers.
+ *
+ * @param {Record<string, any>} config
+ * @param {{ log?: (line: string) => void, run?: import("../lib/report.js").Run, fetchImpl?: typeof fetch }} [io]
+ */
+export function runSecurity(config, { fetchImpl = fetch, ...io } = {}) {
+  return runCheck(config, io, async (run, log) => {
+    await assertServerReachable(config.baseUrl);
+    const routes = config.security.routes ?? config.routes;
+    log(`→ security · ${routes.length} route(s)`);
+    const browser = await createResilientBrowser("chromium");
+    const rows = [];
+    const checkedMaps = new Set();
+    try {
+      for (const route of routes) {
+        const url = joinUrl(config.baseUrl, route);
+        let findings;
+        try {
+          const doc = await loadDocument(browser, url, config, () => null);
+          findings = [
+            ...headerFindings(doc.headers, doc.finalUrl.startsWith("https:")),
+            ...cookieFindings(doc.cookies, doc.finalUrl.startsWith("https:")),
+            ...(await sourceMapFindings(doc.scripts, config, fetchImpl, checkedMaps)),
+          ];
+        } catch (error) {
+          findings = [finding("run/failed", String(error).split("\n")[0].slice(0, 200))];
+        }
+        rows.push({ heading: route, route, url, findings });
+      }
+    } finally {
+      await browser.close();
+    }
+    recordSection(run, { command: "security", name: "security", title: "Security headers and cookies", rows }, log);
+  });
+}
+
+/**
+ * @param {Record<string, string>} headers lower-cased header names
+ * @param {boolean} https
+ */
+export function headerFindings(headers, https) {
+  const out = [];
+  const csp = headers["content-security-policy"] ?? "";
+  if (https && !headers["strict-transport-security"])
+    out.push(finding("security/hsts", "missing Strict-Transport-Security"));
+  if (!csp) out.push(finding("security/csp", "missing Content-Security-Policy"));
+  if ((headers["x-content-type-options"] ?? "").toLowerCase() !== "nosniff")
+    out.push(finding("security/content-type-options", "X-Content-Type-Options is not nosniff"));
+  if (!/frame-ancestors/i.test(csp) && !headers["x-frame-options"])
+    out.push(finding("security/frame-options", "no frame-ancestors in CSP and no X-Frame-Options"));
+  if (!headers["referrer-policy"]) out.push(finding("security/referrer-policy", "missing Referrer-Policy"));
+  return out;
+}
+
+/** @param {Array<{ name: string, secure: boolean, httpOnly: boolean, sameSite: string }>} cookies */
+export function cookieFindings(cookies, https) {
+  const out = [];
+  for (const cookie of cookies) {
+    const problems = [];
+    if (https && !cookie.secure) problems.push("no Secure");
+    if (SESSION_COOKIE.test(cookie.name) && !cookie.httpOnly) problems.push("no HttpOnly");
+    if (cookie.sameSite === "None" && !cookie.secure) problems.push("SameSite=None without Secure");
+    if (problems.length)
+      out.push(
+        finding("security/cookie-flags", `cookie ${cookie.name}: ${problems.join(", ")}`, { target: cookie.name }),
+      );
+  }
+  return out;
+}
+
+async function sourceMapFindings(scripts, config, fetchImpl, checked) {
+  const origin = safeOrigin(config.baseUrl);
+  const candidates = scripts.filter((src) => safeOrigin(src) === origin && !checked.has(src)).slice(0, 5);
+  const out = [];
+  for (const src of candidates) {
+    checked.add(src);
+    try {
+      const response = await fetchImpl(`${src.split("?")[0]}.map`, {
+        method: "GET",
+        signal: AbortSignal.timeout(5000),
+      });
+      const body = response.ok ? await response.text() : "";
+      if (response.ok && /"mappings"\s*:/.test(body))
+        out.push(finding("security/source-map", `source map is public: ${src.split("?")[0]}.map`, { target: src }));
+    } catch {
+      /* unreachable map is the desired state */
+    }
+  }
+  return out;
+}

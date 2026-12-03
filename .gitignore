@@ -2,3 +2,5 @@ node_modules/
 qa-results/
 .DS_Store
 *.log
+.auth/
+*.tgz

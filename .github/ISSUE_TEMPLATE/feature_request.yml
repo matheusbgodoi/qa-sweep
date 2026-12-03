@@ -1,0 +1,16 @@
+name: Feature request
+description: A check, rule, report or agent integration qa-sweep should have.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The defect you want caught
+      description: Describe the real-world bug this would have caught, ideally with a minimal HTML example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it could be measured objectively in a real browser, and what the finding should say.

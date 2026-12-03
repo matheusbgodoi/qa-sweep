@@ -8,58 +8,70 @@ import {
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
+  mapPool,
   routeSlug,
 } from "../lib/browser.js";
+import { runCheck } from "../lib/command.js";
 import { layoutFindings } from "../lib/findings.js";
 import { resolveProfiles } from "../lib/profiles.js";
-import { writeReport } from "../lib/report.js";
+import { recordSection } from "../lib/report.js";
 import { measureLayout } from "../probes/layout-probe.js";
+import { applyPseudoLocale } from "../probes/pseudo-locale.js";
 
 /**
  * Route × device-profile sweep for every configured engine.
  *
- * @param {ReturnType<typeof import("../lib/config.js").mergeConfig>} config
- * @param {{ log?: (line: string) => void }} [io]
- * @returns {Promise<number>} exit code: 0 clean, 1 findings
+ * @param {Record<string, any>} config
+ * @param {{ log?: (line: string) => void, run?: import("../lib/report.js").Run }} [io]
+ * @returns {Promise<number>} exit code
  */
-export async function runLayout(config, { log = console.log } = {}) {
-  await assertServerReachable(config.baseUrl);
-  const { devices } = loadPlaywright();
-  let failing = 0;
-  for (const engine of config.engines) {
-    const { profiles, missing } = resolveProfiles(engine, devices, {
-      chromium: config.profiles.chromium ?? undefined,
-      webkit: config.profiles.webkit ?? undefined,
-    });
-    if (missing.length) log(`! ${engine}: unknown Playwright device(s) skipped: ${missing.join(", ")}`);
-    log(`→ layout · ${engine} · ${config.routes.length} route(s) × ${profiles.length} profile(s)`);
+export function runLayout(config, io = {}) {
+  return runCheck(config, io, async (run, log) => {
+    await assertServerReachable(config.baseUrl);
+    const { devices } = loadPlaywright();
+    for (const engine of config.engines) {
+      const { profiles, missing } = resolveProfiles(engine, devices, {
+        chromium: config.profiles.chromium ?? undefined,
+        webkit: config.profiles.webkit ?? undefined,
+        orientation: config.orientation,
+      });
+      if (missing.length) log(`! ${engine}: unknown Playwright device(s) skipped: ${missing.join(", ")}`);
+      const pseudo = config.pseudoLocale ? ` · pseudo-locale ${config.pseudoLocale}` : "";
+      log(`→ layout · ${engine} · ${config.routes.length} route(s) × ${profiles.length} profile(s)${pseudo}`);
 
-    const browser = await createResilientBrowser(engine);
-    const rows = [];
-    try {
-      for (const route of config.routes) {
-        for (const profile of profiles) {
+      const jobs = config.routes.flatMap((route) => profiles.map((profile) => ({ route, profile })));
+      const browser = await createResilientBrowser(engine);
+      let rows;
+      try {
+        rows = await mapPool(jobs, config.workers, async ({ route, profile }) => {
           const result = await sweepOne({ browser, engine, route, profile, config });
-          rows.push({
+          return {
             heading: `${route} @ ${profile.name} (${profile.width}px, ${engine})`,
+            route,
+            profile: profile.name,
+            engine,
+            url: joinUrl(config.baseUrl, route),
             findings: layoutFindings(result),
+            screenshots: result.screenshots,
             raw: result,
-          });
-        }
+          };
+        });
+      } finally {
+        await browser.close();
       }
-    } finally {
-      await browser.close();
+      const suffix = config.pseudoLocale ? `-${config.pseudoLocale}` : "";
+      recordSection(
+        run,
+        {
+          command: "layout",
+          name: `layout-${engine}${suffix}`,
+          title: `Layout (${engine}${config.pseudoLocale ? `, pseudo-locale ${config.pseudoLocale}` : ""})`,
+          rows,
+        },
+        log,
+      );
     }
-    const report = writeReport({
-      outDir: config.outDir,
-      name: `layout-${engine}`,
-      title: `Layout sweep (${engine})`,
-      rows,
-      log,
-    });
-    failing += report.failing;
-  }
-  return failing === 0 ? 0 : 1;
+  });
 }
 
 async function sweepOne({ browser, engine, route, profile, config }) {
@@ -74,6 +86,7 @@ async function sweepOne({ browser, engine, route, profile, config }) {
     touch: profile.touch,
     finalPath: null,
     measurement: null,
+    screenshots: [],
     errors,
     failure: null,
   };
@@ -87,14 +100,17 @@ async function sweepOne({ browser, engine, route, profile, config }) {
     await gotoAndSettle(page, joinUrl(config.baseUrl, route), config);
     const finalUrl = new URL(page.url());
     result.finalPath = finalUrl.pathname + finalUrl.search;
+    if (config.pseudoLocale) await page.evaluate(applyPseudoLocale, config.pseudoLocale);
 
     const shotDir = join(config.outDir, "screenshots", routeSlug(route));
     if (config.screenshots) mkdirSync(shotDir, { recursive: true });
-    await scrollThrough(page, {
+    const prefix = `${engine}-${profile.name.replace(/\s+/g, "-")}${config.pseudoLocale ? `-${config.pseudoLocale}` : ""}`;
+    result.screenshots = await scrollThrough(page, {
       maxSteps: config.maxScrollSteps,
       screenshots: config.screenshots ? config.screenshotsPerRoute : 0,
-      pathFor: (step) =>
-        join(shotDir, `${engine}-${profile.name.replace(/\s+/g, "-")}-${String(step).padStart(2, "0")}.png`),
+      pathFor: (step) => join(shotDir, `${prefix}-${String(step).padStart(2, "0")}.png`),
+      // Lazy sections mount while scrolling; rewrite their text too.
+      afterStep: config.pseudoLocale ? () => page.evaluate(applyPseudoLocale, config.pseudoLocale) : undefined,
     });
     result.measurement = await page.evaluate(measureLayout, probeOptions);
 
@@ -116,18 +132,27 @@ async function sweepOne({ browser, engine, route, profile, config }) {
 
 /**
  * Scrolls in viewport-sized steps so IntersectionObserver reveals and lazy
- * sections actually mount. Never `fullPage: true`: it does not fire the
- * observers and captures a page with a blank middle.
+ * sections actually mount. Never `fullPage: true` on a cold page: it does not
+ * fire the observers and captures a page with a blank middle.
+ *
+ * @returns {Promise<string[]>} screenshot paths
  */
-export async function scrollThrough(page, { maxSteps, screenshots, pathFor }) {
+export async function scrollThrough(page, { maxSteps, screenshots = 0, pathFor, afterStep }) {
   const viewportHeight = page.viewportSize()?.height ?? 800;
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
   const steps = Math.min(maxSteps, Math.max(1, Math.ceil(total / viewportHeight)));
+  const shots = [];
   for (let i = 0; i < steps; i++) {
     await page.evaluate((y) => window.scrollTo(0, y), i * viewportHeight);
     await page.waitForTimeout(260);
-    if (i < screenshots) await page.screenshot({ path: pathFor(i + 1) });
+    if (afterStep) await afterStep();
+    if (i < screenshots) {
+      const path = pathFor(i + 1);
+      await page.screenshot({ path });
+      shots.push(path);
+    }
   }
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(200);
+  return shots;
 }

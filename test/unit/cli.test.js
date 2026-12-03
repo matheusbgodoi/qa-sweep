@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { main } from "../../src/cli.js";
+import { buildConfig, CHECK_ORDER, main } from "../../src/cli.js";
 import { removeCspDirective, routeSlug } from "../../src/lib/browser.js";
 import { mergeConfig } from "../../src/lib/config.js";
 import { startFixtureServer } from "../fixtures/server.js";
@@ -50,6 +50,72 @@ describe("cli", () => {
     const out = capture();
     assert.equal(await main(["redirects", "not-a-url"], out), 2);
     assert.match(out.lines.join(), /baseUrl/);
+  });
+});
+
+describe("flags", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "qa-sweep-flags-"));
+
+  it("apply on top of the config and resolve paths against cwd", async () => {
+    const config = await buildConfig(
+      {
+        engine: "both",
+        checks: "seo,a11y",
+        "fail-on": "error",
+        reporter: "junit,sarif",
+        workers: "4",
+        orientation: "both",
+        "pseudo-locale": "rtl",
+        "storage-state": ".auth/state.json",
+        baseline: "old/results.json",
+        "only-new": true,
+        "no-screenshots": true,
+        routes: "/,/about",
+      },
+      "https://staging.example.test",
+      cwd,
+      {},
+    );
+    assert.equal(config.baseUrl, "https://staging.example.test");
+    assert.deepEqual(config.engines, ["chromium", "webkit"]);
+    assert.deepEqual(config.checks, ["seo", "a11y"]);
+    assert.deepEqual(config.reporters, ["junit", "sarif"]);
+    assert.deepEqual(config.routes, ["/", "/about"]);
+    assert.equal(config.failOn, "error");
+    assert.equal(config.workers, 4);
+    assert.equal(config.orientation, "both");
+    assert.equal(config.pseudoLocale, "rtl");
+    assert.equal(config.screenshots, false);
+    assert.equal(config.auth.storageState, join(cwd, ".auth/state.json"));
+    assert.equal(config.baseline, join(cwd, "old/results.json"));
+    assert.equal(config.outDir, join(cwd, "qa-results"));
+  });
+
+  it("validates flag values like config values", async () => {
+    await assert.rejects(buildConfig({ "fail-on": "fatal" }, undefined, cwd, {}), /failOn/);
+    await assert.rejects(buildConfig({ workers: "99" }, undefined, cwd, {}), /workers/);
+    await assert.rejects(buildConfig({ "only-new": true }, undefined, cwd, {}), /--only-new needs --baseline/);
+  });
+
+  it("runs every check in a stable order", () => {
+    assert.deepEqual(CHECK_ORDER, [
+      "redirects",
+      "seo",
+      "security",
+      "layout",
+      "states",
+      "a11y",
+      "links",
+      "perf",
+      "visual",
+    ]);
+  });
+
+  it("lists the rule catalog", async () => {
+    const out = capture();
+    assert.equal(await main(["rules"], out), 0);
+    assert.match(out.lines.join("\n"), /layout\/overflow +error/);
+    assert.match(out.lines.join("\n"), /a11y\/axe\/<rule-id>/);
   });
 });
 

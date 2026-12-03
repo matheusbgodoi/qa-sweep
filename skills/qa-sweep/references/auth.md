@@ -1,0 +1,56 @@
+# Signed-in screens
+
+Most of a product lives behind a login. A sweep that silently audits the login
+page 40 times (because every route redirected there) is worse than no sweep:
+watch for `layout/redirected` findings — they mean the screen was **not** audited.
+
+## Option 1 — a saved session (`qa-sweep login`)
+
+```bash
+npx qa-sweep login https://staging.example.com --route /login
+# a visible browser opens → sign in with a TEST account (SSO, 2FA and captchas work)
+# → press Enter in the terminal → .auth/qa-sweep.json
+npx qa-sweep all --storage-state .auth/qa-sweep.json
+```
+
+or in the config: `"auth": { "storageState": ".auth/qa-sweep.json" }`.
+
+- The file holds live session cookies and localStorage. **Git-ignore `.auth/`**, never
+  attach it to a report, delete it when the QA task ends.
+- Sessions expire. When routes start redirecting to the login again, run `login` again.
+- One file per role (`.auth/admin.json`, `.auth/customer.json`) with one config per role:
+  many apps redirect each role away from the other's screens.
+- **sessionStorage is not saved** (Playwright's storageState covers cookies and
+  localStorage only). Apps that keep the token in sessionStorage need a mock backend or a
+  test-only login route.
+- In CI, generate the session in a setup step from secrets (a test login API), never by
+  committing the file.
+
+## Option 2 — headers or HTTP basic auth
+
+Preview deployments are often protected by a header or basic auth:
+
+```json
+{
+  "auth": {
+    "headers": { "x-vercel-protection-bypass": "${VERCEL_BYPASS}" },
+    "httpCredentials": { "username": "qa", "password": "${PREVIEW_PASSWORD}" }
+  }
+}
+```
+
+- Secrets go in environment variables; `${NAME}` and `${NAME:-fallback}` are replaced at
+  load time. A missing variable without a fallback is a config error, not an empty string.
+- Headers are added **only to requests to the app's own origin**, so a token is never sent
+  to analytics, fonts or CDNs. Basic-auth credentials are also scoped to the origin.
+
+## Option 3 — mock backend
+
+When the real backend is expensive or impossible to run, serve the frontend against a mock
+that returns typed fixtures with layout-breaking extremes: [mock-backend.md](mock-backend.md).
+
+## Never
+
+- Use a real customer's account or data.
+- Create real orders, payments, messages or account changes while sweeping production.
+- Put passwords or tokens in `qa-sweep.config.json` literally.

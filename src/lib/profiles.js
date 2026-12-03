@@ -40,19 +40,69 @@ export const STATE_PROFILES = [
   { name: "laptop-1366", width: 1366, height: 768, dpr: 1, touch: false },
 ];
 
+/** Accessibility: the narrowest common phone and a common laptop. */
+/** @type {ViewportProfile[]} */
+export const A11Y_PROFILES = [
+  { name: "iphone-se", width: 375, height: 667, dpr: 2, touch: true },
+  { name: "laptop-1366", width: 1366, height: 768, dpr: 1, touch: false },
+];
+
+/** Performance: a mid-range phone (throttled) and a desktop (unthrottled). */
+/** @type {ViewportProfile[]} */
+export const PERF_PROFILES = [
+  { name: "mobile", width: 412, height: 823, dpr: 1.75, touch: true },
+  { name: "desktop", width: 1350, height: 940, dpr: 1, touch: false },
+];
+
+/** Visual regression: one phone, one laptop — baselines multiply quickly. */
+/** @type {ViewportProfile[]} */
+export const VISUAL_PROFILES = [
+  { name: "iphone-pro", width: 393, height: 852, dpr: 3, touch: true },
+  { name: "laptop-1366", width: 1366, height: 768, dpr: 1, touch: false },
+];
+
 export const MOBILE_USER_AGENT_DEVICE = "iPhone 15";
+
+/**
+ * Adds landscape variants (width and height swapped) of touch profiles.
+ * Desktop profiles have no orientation and are kept as they are.
+ *
+ * @param {ViewportProfile[]} profiles
+ * @param {"portrait"|"landscape"|"both"} orientation
+ * @returns {ViewportProfile[]}
+ */
+export function withOrientation(profiles, orientation = "portrait") {
+  if (orientation === "portrait") return profiles;
+  const landscape = (p) => ({ ...p, name: `${p.name}-landscape`, width: p.height, height: p.width });
+  return profiles.flatMap((p) => {
+    if (!p.touch) return [p];
+    return orientation === "both" ? [p, landscape(p)] : [landscape(p)];
+  });
+}
+
+/**
+ * WebKit devices in landscape use Playwright's own "<device> landscape" descriptors.
+ *
+ * @param {string[]} names
+ * @param {"portrait"|"landscape"|"both"} orientation
+ */
+export function deviceNamesWithOrientation(names, orientation = "portrait") {
+  if (orientation === "portrait") return names;
+  return names.flatMap((n) => (orientation === "both" ? [n, `${n} landscape`] : [`${n} landscape`]));
+}
 
 /**
  * Resolves the profile list for one engine.
  *
  * @param {"chromium"|"webkit"} engine
  * @param {Record<string, any>} devices Playwright's `devices` map.
- * @param {{ chromium?: ViewportProfile[], webkit?: string[] }} [overrides]
+ * @param {{ chromium?: ViewportProfile[], webkit?: string[], orientation?: "portrait"|"landscape"|"both" }} [overrides]
  * @returns {{ profiles: Array<{ name: string, touch: boolean, width: number, contextOptions: Record<string, any> }>, missing: string[] }}
  */
 export function resolveProfiles(engine, devices, overrides = {}) {
+  const orientation = overrides.orientation ?? "portrait";
   if (engine === "webkit") {
-    const names = overrides.webkit ?? WEBKIT_DEVICES;
+    const names = deviceNamesWithOrientation(overrides.webkit ?? WEBKIT_DEVICES, orientation);
     const missing = names.filter((name) => !devices[name]);
     const profiles = names
       .filter((name) => devices[name])
@@ -64,7 +114,7 @@ export function resolveProfiles(engine, devices, overrides = {}) {
       }));
     return { profiles, missing };
   }
-  const viewports = overrides.chromium ?? CHROMIUM_PROFILES;
+  const viewports = withOrientation(overrides.chromium ?? CHROMIUM_PROFILES, orientation);
   return {
     profiles: viewports.map((p) => ({
       name: p.name,

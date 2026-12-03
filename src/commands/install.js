@@ -1,7 +1,8 @@
-import { cpSync, existsSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readPackageVersion } from "../lib/version.js";
 
 export const SKILL_NAME = "qa-sweep";
 export const SKILL_SOURCE = resolve(dirname(fileURLToPath(import.meta.url)), "../../skills", SKILL_NAME);
@@ -11,29 +12,52 @@ const MARKER = ".installed-by-qa-sweep";
  * Where each agent looks for global skills. `home` is the folder whose
  * existence means "this agent is installed here"; `skills` is where the skill
  * goes. Paths are relative to the user's home directory.
+ *
+ * `shared: true` marks agents that also read `~/.agents/skills` (the
+ * cross-agent folder). Installing into both would show the skill twice, so by
+ * default those agents get the skill through `~/.agents/skills` only; their
+ * own folder is used when named in --agents or with --all-agents.
+ * `legacy: true` marks folders older agent versions read; same rule.
  */
 export const AGENT_TARGETS = [
+  {
+    agent: "agents",
+    home: ".agents",
+    skills: ".agents/skills",
+    readers: "Codex, Gemini CLI, Cursor, Copilot, OpenCode, Cline, Warp, …",
+  },
   { agent: "claude", home: ".claude", skills: ".claude/skills" },
-  { agent: "codex", home: ".codex", skills: ".codex/skills" },
-  { agent: "agents", home: ".agents", skills: ".agents/skills" },
-  { agent: "gemini", home: ".gemini", skills: ".gemini/skills" },
-  { agent: "antigravity", home: ".gemini/antigravity", skills: ".gemini/antigravity/skills" },
-  { agent: "antigravity-cli", home: ".gemini/antigravity-cli", skills: ".gemini/antigravity-cli/skills" },
-  { agent: "cursor", home: ".cursor", skills: ".cursor/skills" },
-  { agent: "opencode", home: ".config/opencode", skills: ".config/opencode/skills" },
+  { agent: "antigravity", home: ".gemini/config", skills: ".gemini/config/skills" },
+  { agent: "windsurf", home: ".codeium/windsurf", skills: ".codeium/windsurf/skills" },
+  { agent: "goose", home: ".config/goose", skills: ".config/goose/skills" },
+  { agent: "kiro", home: ".kiro", skills: ".kiro/skills" },
+  { agent: "amp", home: ".config/amp", skills: ".config/agents/skills" },
+  { agent: "codex", home: ".codex", skills: ".codex/skills", shared: true },
+  { agent: "gemini", home: ".gemini", skills: ".gemini/skills", shared: true },
+  { agent: "cursor", home: ".cursor", skills: ".cursor/skills", shared: true },
+  { agent: "copilot", home: ".copilot", skills: ".copilot/skills", shared: true },
+  { agent: "opencode", home: ".config/opencode", skills: ".config/opencode/skills", shared: true },
+  { agent: "antigravity-legacy", home: ".gemini/antigravity", skills: ".gemini/antigravity/skills", legacy: true },
+  { agent: "antigravity-cli", home: ".gemini/antigravity-cli", skills: ".gemini/antigravity-cli/skills", legacy: true },
 ];
 
 /**
  * Resolves the skill directories to write. Pure apart from the injected
  * `exists`/`realpath`, so it can be unit-tested against a fake home.
  *
- * @param {{ home: string, env?: Record<string, string | undefined>, agents?: string[], extraDirs?: string[], project?: string | null, exists?: (p: string) => boolean, realpath?: (p: string) => string }} input
+ * Default (no --agents): `~/.agents/skills` when any agent that reads it is
+ * present, plus every detected agent that does not read it. `allAgents`
+ * adds every detected agent's own folder (and is what uninstall uses, so
+ * copies from older versions are cleaned up too).
+ *
+ * @param {{ home: string, env?: Record<string, string | undefined>, agents?: string[], allAgents?: boolean, extraDirs?: string[], project?: string | null, exists?: (p: string) => boolean, realpath?: (p: string) => string }} input
  * @returns {Array<{ agent: string, dir: string }>}
  */
 export function resolveTargets({
   home,
   env = {},
   agents = [],
+  allAgents = false,
   extraDirs = [],
   project = null,
   exists = existsSync,
@@ -48,8 +72,14 @@ export function resolveTargets({
     candidates.push({ agent: "claude (project)", dir: join(project, ".claude/skills") });
     candidates.push({ agent: "agents (project)", dir: join(project, ".agents/skills") });
   } else {
+    const detected = (target) => exists(join(home, target.home));
+    const sharedReaderPresent = AGENT_TARGETS.some((t) => (t.agent === "agents" || t.shared) && detected(t));
     for (const target of AGENT_TARGETS) {
-      const requested = agents.length === 0 ? exists(join(home, target.home)) : agents.includes(target.agent);
+      let requested;
+      if (agents.length) requested = agents.includes(target.agent);
+      else if (allAgents) requested = detected(target) || (target.agent === "agents" && sharedReaderPresent);
+      else if (target.agent === "agents") requested = sharedReaderPresent;
+      else requested = !target.shared && !target.legacy && detected(target);
       if (requested) candidates.push({ agent: target.agent, dir: join(home, target.skills) });
     }
     // Extra Claude Code profiles (e.g. a second account) point CLAUDE_CONFIG_DIR elsewhere.
@@ -69,10 +99,11 @@ export function resolveTargets({
 }
 
 /**
- * @param {{ agents?: string[], dirs?: string[], project?: boolean, force?: boolean, dryRun?: boolean, log?: (line: string) => void, home?: string, env?: Record<string, string | undefined>, cwd?: string }} options
+ * @param {{ agents?: string[], allAgents?: boolean, dirs?: string[], project?: boolean, force?: boolean, dryRun?: boolean, log?: (line: string) => void, home?: string, env?: Record<string, string | undefined>, cwd?: string }} options
  */
 export function runInstall({
   agents = [],
+  allAgents = false,
   dirs = [],
   project = false,
   force = false,
@@ -82,7 +113,7 @@ export function runInstall({
   env = process.env,
   cwd = process.cwd(),
 } = {}) {
-  const targets = resolveTargets({ home, env, agents, extraDirs: dirs, project: project ? cwd : null });
+  const targets = resolveTargets({ home, env, agents, allAgents, extraDirs: dirs, project: project ? cwd : null });
   if (targets.length === 0) {
     log("No agent folders detected. Use --agents claude,codex,... or --dir <path> to choose where to install.");
     return 1;
@@ -105,12 +136,26 @@ export function runInstall({
     writeFileSync(join(destination, MARKER), `${version}\n`);
     log(`✓ ${agent}: ${destination}`);
   }
-  if (!dryRun && failures === 0)
+  if (!dryRun && failures === 0) {
     log(`\nInstalled skill "${SKILL_NAME}" v${version}. Ask your agent: "run a full QA pass on this project".`);
+    const duplicates = agents.length || allAgents || project ? [] : leftoverCopies(home, targets);
+    if (duplicates.length)
+      log(
+        `! Older copies that make the skill appear twice in some agents:\n${duplicates.map((d) => `    ${d}`).join("\n")}\n  Remove them with: npx qa-sweep uninstall --agents ${duplicates
+          .map((d) => AGENT_TARGETS.find((t) => d.startsWith(join(home, t.skills)))?.agent)
+          .filter(Boolean)
+          .join(",")}`,
+      );
+  }
   return failures === 0 ? 0 : 1;
 }
 
-/** @param {{ agents?: string[], dirs?: string[], project?: boolean, log?: (line: string) => void, home?: string, env?: Record<string, string | undefined>, cwd?: string }} options */
+/**
+ * Removes every copy qa-sweep installed (only folders with its marker), from
+ * every known agent folder unless --agents narrows it.
+ *
+ * @param {{ agents?: string[], dirs?: string[], project?: boolean, log?: (line: string) => void, home?: string, env?: Record<string, string | undefined>, cwd?: string }} options
+ */
 export function runUninstall({
   agents = [],
   dirs = [],
@@ -120,7 +165,15 @@ export function runUninstall({
   env = process.env,
   cwd = process.cwd(),
 } = {}) {
-  const targets = resolveTargets({ home, env, agents, extraDirs: dirs, project: project ? cwd : null });
+  const targets = resolveTargets({
+    home,
+    env,
+    agents,
+    allAgents: true,
+    extraDirs: dirs,
+    project: project ? cwd : null,
+  });
+  let removed = 0;
   for (const { agent, dir } of targets) {
     const destination = join(dir, SKILL_NAME);
     if (!existsSync(destination)) continue;
@@ -129,9 +182,19 @@ export function runUninstall({
       continue;
     }
     rmSync(destination, { recursive: true, force: true });
+    removed++;
     log(`✓ ${agent}: removed ${destination}`);
   }
+  if (removed === 0) log("Nothing to remove.");
   return 0;
+}
+
+/** qa-sweep copies in shared/legacy agent folders that this install did not write. */
+function leftoverCopies(home, targets) {
+  const written = new Set(targets.map((t) => safeRealpath(join(t.dir, SKILL_NAME))));
+  return AGENT_TARGETS.filter((t) => t.shared || t.legacy)
+    .map((t) => join(home, t.skills, SKILL_NAME))
+    .filter((path) => existsSync(path) && isOurs(path) && !written.has(safeRealpath(path)));
 }
 
 function isOurs(destination) {
@@ -152,7 +215,4 @@ function safeRealpath(path) {
   }
 }
 
-export function readPackageVersion() {
-  const pkg = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../package.json"), "utf8"));
-  return pkg.version;
-}
+export { readPackageVersion };

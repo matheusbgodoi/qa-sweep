@@ -1,10 +1,23 @@
 {
+  "$schema": "https://unpkg.com/qa-sweep@1/schema/qa-sweep.schema.json",
   "baseUrl": "http://127.0.0.1:3200",
   "routes": ["/", "/pricing", "/login", "/signup", "/dashboard", "/settings", "/legal/terms"],
   "engines": ["chromium", "webkit"],
   "outDir": "qa-results",
+  "checks": ["redirects", "seo", "security", "layout", "states", "a11y", "links", "perf"],
+  "failOn": "warning",
+  "reporters": ["html", "junit", "sarif", "github"],
+  "workers": 2,
+  "rules": {
+    "layout/clipped-text": "info",
+    "seo/open-graph": "off"
+  },
   "localStorage": { "cookie-consent": "dismissed" },
   "ignoreSelectors": [".sr-only", "[data-sr-only]", ".visually-hidden"],
+  "auth": {
+    "storageState": ".auth/qa-sweep.json",
+    "headers": { "x-preview-token": "${PREVIEW_TOKEN:-}" }
+  },
   "states": [
     {
       "name": "mobile-nav",
@@ -18,23 +31,31 @@
       "steps": [{ "click": { "text": "Delete account" } }]
     },
     {
-      "name": "invite-member",
-      "route": "/settings",
+      "name": "signup-errors",
+      "route": "/signup",
+      "escapeCloses": false,
       "steps": [
-        { "click": { "text": "Invite" } },
-        { "fill": { "css": "input[type=email]" }, "value": "someone@example.com" }
+        { "fill": { "css": "input[type=email]" }, "value": "not-an-email" },
+        { "click": { "role": "button", "name": "Create account" } },
+        { "wait": 300 }
       ]
-    },
-    {
-      "name": "cookie-banner",
-      "route": "/",
-      "steps": [{ "wait": 500 }],
-      "escapeCloses": false
     }
   ],
   "redirects": [
-    { "path": "/terms", "status": 308, "location": "/legal/terms" },
-    { "path": "/this-page-does-not-exist", "status": 404 }
+    { "path": "/old-pricing", "status": 308, "location": "/pricing" },
+    { "path": "/does-not-exist", "status": 404 }
   ],
-  "contentDiff": { "routes": ["/", "/pricing"] }
+  "a11y": {
+    "routes": ["/", "/signup", "/settings"],
+    "tags": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+    "exclude": ["#third-party-chat"]
+  },
+  "perf": {
+    "routes": ["/", "/pricing"],
+    "runs": 3,
+    "budgets": { "lcpMs": 2500, "cls": 0.1, "tbtMs": 200, "fcpMs": 1800, "pageWeightKb": 1500 }
+  },
+  "links": { "maxPages": 100, "ignore": ["/logout", "\\?download="] },
+  "seo": { "routes": ["/", "/pricing", "/signup"], "expectIndexable": true },
+  "visual": { "routes": ["/", "/pricing"], "mask": ["[data-testid=clock]", ".ad-slot"] }
 }

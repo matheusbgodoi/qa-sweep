@@ -1,0 +1,40 @@
+name: Bug report
+description: qa-sweep reported something wrong, missed a real problem, or crashed.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected and what you got. Paste the relevant finding or error.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest HTML/CSS (or public URL) and config that shows it. Please remove secrets and personal data.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `npx qa-sweep --version` and `npx qa-sweep doctor`.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        [
+          False positive,
+          Missed defect (false negative),
+          Crash or setup error,
+          Report / output problem,
+          Skill or installer,
+          Other,
+        ]
+    validations:
+      required: true

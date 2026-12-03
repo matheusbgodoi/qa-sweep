@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { runAxe } from "../lib/axe.js";
 import {
   assertServerReachable,
   collectPageErrors,
@@ -8,61 +9,73 @@ import {
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
+  mapPool,
 } from "../lib/browser.js";
+import { runCheck } from "../lib/command.js";
 import { stateFindings } from "../lib/findings.js";
-import { STATE_PROFILES, viewportContextOptions } from "../lib/profiles.js";
-import { writeReport } from "../lib/report.js";
+import { STATE_PROFILES, viewportContextOptions, withOrientation } from "../lib/profiles.js";
+import { recordSection } from "../lib/report.js";
+import { finding } from "../lib/rules.js";
 import { measureLayer } from "../probes/layer-probe.js";
 
 /** Fraction of the viewport left when an on-screen keyboard is open. */
 const KEYBOARD_VISIBLE_FRACTION = 0.45;
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"], dialog[open]';
 
 /**
  * Audits states that only exist after an interaction: modals, sheets,
- * accordions, confirm dialogs. Measures the DIALOG, not the page.
+ * accordions, confirm dialogs. Measures the DIALOG, not the page, and runs
+ * axe-core inside it.
  *
- * @param {ReturnType<typeof import("../lib/config.js").mergeConfig>} config
- * @param {{ only?: string[], log?: (line: string) => void }} [options]
+ * @param {Record<string, any>} config
+ * @param {{ only?: string[], log?: (line: string) => void, run?: import("../lib/report.js").Run }} [io]
  */
-export async function runStates(config, { only = [], log = console.log } = {}) {
-  const scenarios = config.states.filter((s) => only.length === 0 || only.includes(s.name));
-  if (scenarios.length === 0) {
-    log('No states to audit. Add entries to "states" in qa-sweep.config.json (see `qa-sweep init`).');
-    return 0;
-  }
-  await assertServerReachable(config.baseUrl);
-  const { devices } = loadPlaywright();
-  const profiles = config.profiles.states ?? STATE_PROFILES;
-  let failing = 0;
-
-  for (const engine of config.engines) {
-    log(`→ states · ${engine} · ${scenarios.length} scenario(s)`);
-    const browser = await createResilientBrowser(engine);
-    const rows = [];
-    try {
-      for (const scenario of scenarios) {
-        for (const profile of profiles) {
-          if (scenario.only && !scenario.only.includes(profile.name)) continue;
-          const result = await auditOne({ browser, engine, scenario, profile, devices, config });
-          rows.push({
-            heading: `${scenario.name} (${scenario.route}) @ ${profile.name}, ${engine}`,
-            findings: stateFindings(result),
-            raw: result,
-          });
-        }
-      }
-    } finally {
-      await browser.close();
+export function runStates(config, { only = [], ...io } = {}) {
+  return runCheck(config, io, async (run, log) => {
+    const scenarios = config.states.filter((s) => only.length === 0 || only.includes(s.name));
+    if (scenarios.length === 0) {
+      log('→ states · skipped: no "states" in the config (see `qa-sweep init`).');
+      return;
     }
-    failing += writeReport({
-      outDir: config.outDir,
-      name: `states-${engine}`,
-      title: `Interaction states (${engine})`,
-      rows,
-      log,
-    }).failing;
-  }
-  return failing === 0 ? 0 : 1;
+    await assertServerReachable(config.baseUrl);
+    const { devices } = loadPlaywright();
+    const profiles = withOrientation(config.profiles.states ?? STATE_PROFILES, config.orientation);
+
+    for (const engine of config.engines) {
+      log(`→ states · ${engine} · ${scenarios.length} scenario(s)`);
+      const jobs = scenarios.flatMap((scenario) =>
+        profiles
+          .filter(
+            (p) => !scenario.only || scenario.only.some((name) => p.name === name || p.name === `${name}-landscape`),
+          )
+          .map((profile) => ({ scenario, profile })),
+      );
+      const browser = await createResilientBrowser(engine);
+      let rows;
+      try {
+        rows = await mapPool(jobs, config.workers, async ({ scenario, profile }) => {
+          const result = await auditOne({ browser, engine, scenario, profile, devices, config });
+          return {
+            heading: `${scenario.name} (${scenario.route}) @ ${profile.name}, ${engine}`,
+            route: scenario.route,
+            profile: profile.name,
+            engine,
+            url: joinUrl(config.baseUrl, scenario.route),
+            findings: [...stateFindings(result), ...result.axe],
+            screenshots: result.screenshot ? [result.screenshot] : [],
+            raw: result,
+          };
+        });
+      } finally {
+        await browser.close();
+      }
+      recordSection(
+        run,
+        { command: "states", name: `states-${engine}`, title: `Interaction states (${engine})`, rows },
+        log,
+      );
+    }
+  });
 }
 
 async function auditOne({ browser, engine, scenario, profile, devices, config }) {
@@ -79,39 +92,48 @@ async function auditOne({ browser, engine, scenario, profile, devices, config })
     measurement: null,
     withKeyboard: null,
     escapeCloses: null,
+    axe: [],
+    screenshot: null,
     errors,
     failure: null,
   };
   const probeOptions = { ignoreSelectors: config.ignoreSelectors, minTapTarget: config.minTapTarget };
   try {
     await gotoAndSettle(page, joinUrl(config.baseUrl, scenario.route), config);
-    result.triggered = await runSteps(page, scenario.steps ?? []);
+    result.triggered = await runSteps(page, scenario.steps ?? [], config);
     result.measurement = await page.evaluate(measureLayer, probeOptions);
+
+    if (result.triggered && scenario.a11y !== false && config.checks.includes("a11y")) {
+      const include = result.measurement?.isDialog ? DIALOG_SELECTOR : undefined;
+      result.axe = await runAxe(page, config.a11y, { include, label: include ? "in the dialog" : "" }).catch(
+        (error) => [finding("a11y/axe-failed", String(error).split("\n")[0].slice(0, 200))],
+      );
+    }
 
     if (result.measurement?.isDialog) {
       // iOS does not shrink the CSS viewport for the keyboard, it shrinks the
       // VISUAL viewport. Shrinking the height is the honest approximation: does
       // the primary action still fit when ~45% of the screen is left?
+      const viewport = page.viewportSize();
       await page.setViewportSize({
-        width: profile.width,
-        height: Math.round(profile.height * KEYBOARD_VISIBLE_FRACTION),
+        width: viewport.width,
+        height: Math.round(viewport.height * KEYBOARD_VISIBLE_FRACTION),
       });
       await page.waitForTimeout(400);
       result.withKeyboard = await page.evaluate(measureLayer, probeOptions);
-      await page.setViewportSize({ width: profile.width, height: profile.height });
+      await page.setViewportSize(viewport);
       await page.waitForTimeout(300);
     }
 
     const shotDir = join(config.outDir, "states", scenario.name);
     mkdirSync(shotDir, { recursive: true });
-    await page.screenshot({ path: join(shotDir, `${engine}-${profile.name}.png`) });
+    result.screenshot = join(shotDir, `${engine}-${profile.name}.png`);
+    await page.screenshot({ path: result.screenshot });
 
     if (result.measurement?.isDialog && scenario.escapeCloses !== false) {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(400);
-      result.escapeCloses = await page.evaluate(
-        () => !document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]'),
-      );
+      result.escapeCloses = await page.evaluate((selector) => !document.querySelector(selector), DIALOG_SELECTOR);
     }
   } catch (error) {
     result.failure = String(error).split("\n")[0].slice(0, 200);
@@ -127,8 +149,9 @@ async function auditOne({ browser, engine, scenario, profile, devices, config })
  *
  * @param {import("playwright").Page} page
  * @param {Array<Record<string, any>>} steps
+ * @param {Record<string, any>} config
  */
-export async function runSteps(page, steps) {
+export async function runSteps(page, steps, config) {
   for (const step of steps) {
     if ("wait" in step) {
       await page.waitForTimeout(step.wait);
@@ -136,6 +159,10 @@ export async function runSteps(page, steps) {
     }
     if ("press" in step) {
       await page.keyboard.press(step.press);
+      continue;
+    }
+    if ("goto" in step) {
+      await gotoAndSettle(page, joinUrl(config.baseUrl, step.goto), config);
       continue;
     }
     const action = "click" in step ? "click" : "fill";
@@ -154,7 +181,7 @@ export async function runSteps(page, steps) {
 }
 
 /** @param {import("playwright").Page} page @param {{ css?: string, text?: string, role?: string, name?: string }} target */
-function locate(page, target) {
+export function locate(page, target) {
   if (target.css) return page.locator(target.css).first();
   if (target.role)
     return page.getByRole(/** @type {any} */ (target.role), target.name ? { name: target.name } : {}).first();
