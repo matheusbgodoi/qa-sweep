@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  .sheet { position: absolute; top: 0; left: 0; right: 0; height: 1400px; background: #fff; display: none; }
+  .sheet.open { display: block; }
+  .confirm { position: absolute; top: 1300px; }
+</style></head>
+<body><main>
+  <button type="button" id="open">Open settings</button>
+  <div class="sheet" role="dialog" aria-label="Settings" id="sheet">
+    <p>Very tall settings panel that does not scroll by itself.</p>
+    <button type="button" class="confirm">Confirm</button>
+  </div>
+</main>
+<script>
+  document.getElementById("open").addEventListener("click", () => document.getElementById("sheet").classList.add("open"));
+</script>
+</body></html>

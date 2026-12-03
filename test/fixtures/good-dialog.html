@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Good dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  dialog { max-height: 80vh; overflow-y: auto; width: min(90vw, 480px); box-sizing: border-box; }
+  .content { height: 1200px; }
+</style></head>
+<body><main>
+  <button type="button" id="open">Open terms</button>
+  <dialog id="d" aria-label="Terms"><div class="content">Long terms</div><button type="button">Accept</button></dialog>
+</main>
+<script>
+  document.getElementById("open").addEventListener("click", () => document.getElementById("d").showModal());
+</script>
+</body></html>

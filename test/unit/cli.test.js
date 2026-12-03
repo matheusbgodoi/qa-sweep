@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { main } from "../../src/cli.js";
+import { removeCspDirective, routeSlug } from "../../src/lib/browser.js";
+import { mergeConfig } from "../../src/lib/config.js";
+import { startFixtureServer } from "../fixtures/server.js";
+
+/** The fixture server runs in this process, so the child must not block the event loop. */
+const spawnAsync = (file, args, options) =>
+  new Promise((resolve) => {
+    execFile(file, args, { ...options, encoding: "utf8" }, (error, stdout, stderr) =>
+      resolve({ status: error ? (error.code ?? 1) : 0, stdout, stderr }),
+    );
+  });
+
+const capture = () => {
+  const lines = [];
+  return { lines, log: (line) => lines.push(line) };
+};
+
+describe("cli", () => {
+  it("prints help and the version", async () => {
+    const out = capture();
+    assert.equal(await main(["--help"], out), 0);
+    assert.match(out.lines.join(), /qa-sweep install/);
+    const version = capture();
+    assert.equal(await main(["--version"], version), 0);
+    assert.match(version.lines[0], /^\d+\.\d+\.\d+$/);
+  });
+
+  it("exits 2 on unknown commands and bad flags", async () => {
+    assert.equal(await main(["explode"], capture()), 2);
+    assert.equal(await main(["layout", "--nope"], capture()), 2);
+  });
+
+  it("writes a starter config that is itself valid", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "qa-sweep-init-"));
+    assert.equal(await main(["init"], { ...capture(), cwd }), 0);
+    const written = JSON.parse(readFileSync(join(cwd, "qa-sweep.config.json"), "utf8"));
+    assert.doesNotThrow(() => mergeConfig(written));
+    assert.equal(await main(["init"], { ...capture(), cwd }), 1, "refuses to overwrite without --force");
+  });
+
+  it("reports config errors with exit code 2 instead of a stack trace", async () => {
+    const out = capture();
+    assert.equal(await main(["redirects", "not-a-url"], out), 2);
+    assert.match(out.lines.join(), /baseUrl/);
+  });
+});
+
+describe("browser helpers", () => {
+  it("removes only upgrade-insecure-requests from a CSP", () => {
+    assert.equal(
+      removeCspDirective("default-src 'self'; upgrade-insecure-requests; img-src *", "upgrade-insecure-requests"),
+      "default-src 'self'; img-src *",
+    );
+  });
+
+  it("turns routes into folder names", () => {
+    assert.equal(routeSlug("/"), "home");
+    assert.equal(routeSlug("/admin/users/42?tab=1"), "admin_users_42");
+  });
+});
+
+describe("examples", () => {
+  it("ships an example config that passes validation", () => {
+    const example = JSON.parse(readFileSync(new URL("../../examples/qa-sweep.config.json", import.meta.url), "utf8"));
+    assert.doesNotThrow(() => mergeConfig(example));
+  });
+});
+
+describe("setup errors", () => {
+  it("stops before sweeping when the server is not answering", async () => {
+    const out = capture();
+    assert.equal(await main(["layout", "http://127.0.0.1:9", "--routes", "/"], out), 2);
+    assert.match(out.lines.join(), /Nothing is answering at http:\/\/127\.0\.0\.1:9/);
+  });
+
+  it("prints a missing browser as a one-line fix with exit code 2, not a stack trace", async () => {
+    const server = await startFixtureServer();
+    const emptyBrowsers = mkdtempSync(join(tmpdir(), "qa-sweep-no-browsers-"));
+    const bin = fileURLToPath(new URL("../../bin/qa-sweep.js", import.meta.url));
+    const run = await spawnAsync(process.execPath, [bin, "layout", server.baseUrl, "--routes", "/"], {
+      cwd: emptyBrowsers,
+      env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyBrowsers },
+    }).finally(() => server.close());
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stdout, /is not installed\. Run: npx qa-sweep browsers/);
+    assert.doesNotMatch(run.stderr, /\bat \w+ \(/, "no stack trace");
+  });
+});

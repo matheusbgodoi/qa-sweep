@@ -1,0 +1,40 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "routes": ["/", "/pricing", "/login", "/signup", "/dashboard", "/settings", "/legal/terms"],
+  "engines": ["chromium", "webkit"],
+  "outDir": "qa-results",
+  "localStorage": { "cookie-consent": "dismissed" },
+  "ignoreSelectors": [".sr-only", "[data-sr-only]", ".visually-hidden"],
+  "states": [
+    {
+      "name": "mobile-nav",
+      "route": "/",
+      "only": ["iphone-se", "iphone-pro"],
+      "steps": [{ "click": { "role": "button", "name": "Open menu" } }]
+    },
+    {
+      "name": "delete-account",
+      "route": "/settings",
+      "steps": [{ "click": { "text": "Delete account" } }]
+    },
+    {
+      "name": "invite-member",
+      "route": "/settings",
+      "steps": [
+        { "click": { "text": "Invite" } },
+        { "fill": { "css": "input[type=email]" }, "value": "someone@example.com" }
+      ]
+    },
+    {
+      "name": "cookie-banner",
+      "route": "/",
+      "steps": [{ "wait": 500 }],
+      "escapeCloses": false
+    }
+  ],
+  "redirects": [
+    { "path": "/terms", "status": 308, "location": "/legal/terms" },
+    { "path": "/this-page-does-not-exist", "status": 404 }
+  ],
+  "contentDiff": { "routes": ["/", "/pricing"] }
+}

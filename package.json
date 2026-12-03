@@ -1,0 +1,60 @@
+{
+  "name": "qa-sweep",
+  "version": "0.1.0",
+  "description": "Evidence-first QA for web apps: responsive layout sweeps across real phone, tablet and desktop profiles in Chromium and WebKit, interaction-state audits, content diffs and redirect checks — plus a portable QA skill for Claude Code, Codex, Antigravity and any agent that reads SKILL.md.",
+  "keywords": [
+    "qa",
+    "playwright",
+    "responsive",
+    "mobile",
+    "webkit",
+    "safari",
+    "accessibility",
+    "layout",
+    "claude-code",
+    "codex",
+    "agent-skill",
+    "skill"
+  ],
+  "homepage": "https://github.com/matheusbgodoi/qa-sweep#readme",
+  "bugs": {
+    "url": "https://github.com/matheusbgodoi/qa-sweep/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matheusbgodoi/qa-sweep.git"
+  },
+  "license": "MIT",
+  "author": "Matheus Godoi (https://github.com/matheusbgodoi)",
+  "type": "module",
+  "bin": {
+    "qa-sweep": "bin/qa-sweep.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"test/unit/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"test/integration/*.test.js\"",
+    "test:all": "npm run lint && npm test && npm run test:integration",
+    "lint": "biome check .",
+    "format": "biome format --write ."
+  },
+  "dependencies": {
+    "playwright": "^1.64.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10"
+  }
+}
