@@ -70,7 +70,7 @@ Options
       --only-new              with --baseline: fail only on new findings
       --workers <n>           parallel pages per engine (1–8)
       --orientation <mode>    portrait | landscape | both (touch profiles)
-      --pseudo-locale <mode>  accented | rtl — rewrite text to expose i18n layout bugs
+      --pseudo-locale <mode>  accented | rtl | worst — rewrite text to expose i18n and data layout bugs
       --storage-state <file>  signed-in session from "qa-sweep login"
       --no-screenshots        measure only (much faster on re-checks)
       --screenshot-format <f> png | jpeg (layout and states screenshots)
