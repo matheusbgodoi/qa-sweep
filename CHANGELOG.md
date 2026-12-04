@@ -48,7 +48,14 @@ All notable changes to this project are documented here. The format follows
 - Security: parsed CSP, CSP violations, first-party cookies, secrets in bundles (redacted),
   supply-chain rules, error disclosure, HTTP→HTTPS, static nonces, opt-in exposed-file and
   CORS probes. See the README's rules of engagement.
-- Visual: `visual.stepped` (settled captures, diffs name the step), blank-capture warning.
+- Visual: `visual.stepped` (settled captures, diffs name the step), blank-capture warning;
+  a diff made only of edges moved by about 1 px says so instead of suggesting a mask.
+- `layout/tiny-text` (info): visible text below `minTextFontPx` (12 px) on touch profiles.
+- Docs: `references/release.md` (preview vs production, `expectRevision`, rollback
+  triggers, post-deploy smoke, moving the `v1` tag), `examples/mock-api.mjs` (synthetic
+  data only), scripted login in the README and `auth.md`, report-template sections
+  (secrets found, caveats, cleanup, security severity anchors), rules of engagement in
+  `pitfalls.md`. The README's per-check config defaults are generated from the schema.
 
 ### Fixed
 
@@ -63,7 +70,12 @@ All notable changes to this project are documented here. The format follows
   qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it.
 - A first route that does not load no longer aborts the run as an internal error; a broken
   `.mjs` config is a config error (exit 2).
-- No false positives from: web-component apps (shadow DOM text), SPAs writing state into the
+- `states/tap-target` applies the same WCAG 2.5.8 spacing and in-sentence exceptions as
+  layout, and measures nothing when the steps opened no layer.
+- `perf/shift-moved-control` ignores shift windows worth almost nothing (an animated
+  header, a font reflow) and moves before first contentful paint.
+- No false positives from: scroll-driven sticky scenes (`clipped-by-parent`,
+  `fixed-layers-too-tall`), web-component apps (shadow DOM text), SPAs writing state into the
   query string, requests qa-sweep blocked itself, date/time inputs, video controls and
   closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
   under a fixed header, scaled hero images, labels split on purpose, a CSP violation

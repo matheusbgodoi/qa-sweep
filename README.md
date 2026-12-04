@@ -841,6 +841,11 @@ touches a folder it did not create (use `--force` on install to replace one).
 /plugin install qa-sweep@qa-sweep
 ```
 
+The plugin installs the **skill**; the plugin's own copy of the repository has no
+`node_modules`, so its `bin/qa-sweep.js` cannot run from there. The skill calls
+`npx qa-sweep`, which downloads the CLI, so nothing else is needed; to run the CLI from a
+clone, run `npm install` in it first.
+
 **Other tools**: `npx skills add matheusbgodoi/qa-sweep` (the cross-agent `skills` CLI) or
 copy `skills/qa-sweep` into your agent's skills folder.
 

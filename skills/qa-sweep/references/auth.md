@@ -16,6 +16,40 @@ npx qa-sweep all --storage-state .auth/qa-sweep.json
 
 or in the config: `"auth": { "storageState": ".auth/qa-sweep.json" }`.
 
+The plain `login` waits for Enter on a terminal and refuses to run without one (exit 2).
+**Agents and CI** use one of these instead:
+
+- `--until-url <regex>` or `--until-cookie <name>`: a person still signs in in the visible
+  window, and the session is saved as soon as the URL matches (e.g. `'/dashboard'`) or
+  the cookie exists. No Enter needed, so it works from an agent's shell.
+- `--scripted`: no person at all. The config describes the sign-in, credentials only as
+  `${ENV}` placeholders (a literal in a password field is a config error):
+
+  ```json
+  {
+    "auth": {
+      "login": {
+        "route": "/login",
+        "steps": [
+          { "fill": { "css": "form#sign-in input[type=email]" }, "value": "${QA_EMAIL}" },
+          { "fill": { "css": "form#sign-in input[type=password]" }, "value": "${QA_PASSWORD}" },
+          { "click": { "role": "button", "name": "Sign in" } }
+        ],
+        "success": { "notPath": "/login" }
+      }
+    }
+  }
+  ```
+
+  `npx qa-sweep login --scripted` saves `.auth/qa-sweep-login.json` (`auth.login.stateFile`).
+  A step that fails or a `success` that never shows is a setup error (exit 2), never an
+  audit of the login page. When `auth.login` is set and there is no TTY, `login` runs it
+  without the flag.
+- **Two forms on one page** (a header "quick login" and the main form, or sign-in next to
+  sign-up): `{ "css": "input[type=email]" }` fills the first one in the DOM, often the
+  wrong one, and the click submits the other. Scope every target to its form
+  (`form#sign-in input[type=email]`) or use `role` + `name`.
+
 - The file holds live session cookies and localStorage. **Git-ignore `.auth/`**, never
   attach it to a report, delete it when the QA task ends.
 - Sessions expire. When routes start redirecting to the login again, run `login` again.
@@ -60,6 +94,18 @@ Preview deployments are often protected by a header or basic auth:
 
 When the real backend is expensive or impossible to run, serve the frontend against a mock
 that returns typed fixtures with layout-breaking extremes: [mock-backend.md](mock-backend.md).
+For one screen or one state, try the scenario's `network` mocks first (a `states` entry can
+answer `GET /api/items` with an empty list, a 500 or `transform: "worst"`): no server to
+run, and the rest of the app stays real.
+
+## Option 4 — seeded dev backend + third-party stub + measurement account
+
+When the app's real backend runs locally but depends on paid or external services (payment,
+e-mail, social APIs), run the real backend on a seeded database, stub only the third-party
+service (a small local server answering its API with synthetic data), and create one
+**measurement account** in the seed with known, synthetic data. This audits the real API
+and permissions, which a pure mock cannot, at the cost of setting up the backend once.
+Reset the seed between runs so numbers and lists are reproducible.
 
 ## Never
 

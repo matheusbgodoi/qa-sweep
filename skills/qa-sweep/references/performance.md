@@ -36,3 +36,19 @@ DevTools Protocol. Desktop profiles run unthrottled. `"none"` turns it off.
   without them (a `?no3p` flag or request blocking in your app) before blaming your code.
 - Lighthouse scores and these numbers differ by design (Lighthouse simulates throttling by
   default). Use one tool consistently for trends.
+
+## Choosing the fix from the LCP breakdown
+
+With `perf.diagnostics` (default on), each slow LCP is split into its four parts. Fix the
+largest part first: the others cannot help it.
+
+| Largest part | What it means | Fixes that move it |
+|---|---|---|
+| **TTFB** (time to first byte) | The HTML itself is slow | Cache the HTML at the CDN or render statically; fewer redirects; a closer region; faster server-side data fetching (no waterfalls, no cold starts). |
+| **Load delay** (TTFB → the LCP resource starts) | The browser discovers the image late | Put the image in the HTML (not set by JS or CSS background); `fetchpriority="high"` and no `loading="lazy"` on it; `<link rel="preload">` for a CSS background or a font that is the LCP; fewer render-blocking requests ahead of it. |
+| **Load duration** (the resource downloads) | The file is too big or too far | Right-size it (`srcset`/`sizes`; `perf/oversized-image`), AVIF/WebP, compression, a CDN, the same origin as the HTML (no extra connection). |
+| **Render delay** (loaded → painted) | Something holds the paint | Render-blocking CSS/JS (`perf/render-blocking`), long tasks from hydration or third parties, a client-side render that waits for data, web fonts hiding text, a fade-in animation on the hero. |
+
+A text LCP has no load parts: its delay is TTFB plus render delay (usually fonts or
+render-blocking CSS). Re-measure after each change; a fix that moves the wrong part leaves
+LCP where it was.

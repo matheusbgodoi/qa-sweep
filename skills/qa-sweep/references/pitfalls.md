@@ -103,3 +103,55 @@ interception, so qa-sweep lets the browser replay each redirect itself. With
 `auth.headers`, the headers ride along only when the whole redirect chain stays
 on the app's origin; a chain that leaves it is replayed without them (the
 screen is reported as redirected anyway).
+
+**Waiting for network idle instead of the app.** Single-page apps and pages that poll never
+go idle, and an app shell can be "loaded" with an empty skeleton. Tell qa-sweep what a
+ready screen looks like: `screen.ready` (one selector for every route) or
+`screen.readyByRoute` (per route). Until it appears the screen is NOT audited rather than
+measured half-rendered.
+
+**Benign prefetch cancellations.** Next.js (RSC) and other routers prefetch links and
+cancel the prefetch when the user (or the sweep) moves on: the console shows
+`Failed to load resource … net::ERR_ABORTED` or "Load request cancelled". These are not
+defects. Silence them with `console.ignore` (a regex for that message), not by turning the
+console check off.
+
+**Environment-caused findings.** A local production build is not production: it usually
+has no CDN, no compression, no cache headers, no security headers and no third-party
+scripts (or different ones). Before reporting:
+- header findings on a local server are `info` (`security.expectHeadersLocally: false`);
+  rerun `security` on the deployed URL before calling a header missing;
+- third-party console noise: `console.thirdParty` (severity or `off`) or
+  `network.blockThirdParty: true` to measure your own code alone;
+- compression and cache findings (`perf/*`): confirm them on the deployed URL.
+
+**Slices that disagree with the full run.** Slices (`--routes`, `--only`, one check at a
+time) each with their own `--out`, merged with `qa-sweep merge`, give the same report as one
+run. Without a separate `--out` per slice, each slice overwrites the previous report.
+
+## Traps in hand-written measurement scripts
+
+When you script a measurement qa-sweep does not cover, these cost hours:
+
+- **A guard that is too strict throws away good measurements.** A "wrong screen" check
+  that requires every optional element discards real screens; check one stable marker of
+  the screen, and log what was rejected and why.
+- **`locator.all()` re-resolves by index.** If the DOM changes between iterations
+  (a list re-renders), item 3 is now a different element. Take `elementHandles()` once, or
+  re-locate each item by a stable key.
+- **Click only in the light DOM.** Clicks routed into closed shadow roots or iframes by
+  coordinates hit whatever is on top; target the element itself.
+
+## Rules of engagement (security and data)
+
+- **GET/HEAD only** against the audited origin, both for qa-sweep and for anything you
+  do by hand. No payloads, no fuzzing, no crafted headers.
+- **No load tests, no brute force**, no credential stuffing, no hammering a rate limit:
+  one request that shows a missing limit is the evidence.
+- **Stop at the minimum evidence.** When a request proves an authorization or exposure
+  problem, stop there: do not page through other users' data, download it or change it.
+- Active probes (`security.probes.exposedFiles`, `security.probes.cors`) are opt-in; tell
+  the WAF/alerting owner before running them against production.
+- Credentials found during QA: report the redacted fingerprint only, ask for rotation
+  first. qa-sweep redacts what it recognises in findings and console text; it does not
+  redact route URLs (`results.json` `row.url`) or screenshots.

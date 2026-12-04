@@ -7,6 +7,9 @@ layout. A small mock solves it.
 
 ## Shape
 
+A complete starting point with synthetic data only: [`examples/mock-api.mjs`](../../../examples/mock-api.mjs)
+in the qa-sweep package (`node examples/mock-api.mjs`, then point the app's API URL at it).
+
 - Plain Node `http` server, no dependencies, one file. Start it per role:
   `PORT=8010 MOCK_ROLE=customer node mock-api.mjs`.
 - A route table: `route("GET", "/automations/:id", handler)`.
@@ -43,6 +46,28 @@ Pitfall that costs an afternoon: keep two helpers distinct —
 (`route("GET", path, ok({...}))`); `respond(status, body)` returns a **value**
 used inside a handler. Mixing them serializes a function → empty body → the
 browser's `fetch` fails with `Unexpected end of JSON input` and no hint why.
+
+## Lessons that cost an afternoon each
+
+- **204 has no body.** `res.writeHead(204); res.end()`: writing `{}` after a 204 makes
+  some clients fail, and a `fetch().then(r => r.json())` on a real 204 throws; mock the
+  real status so the app's handling of it is audited.
+- **Server-sent events need a heartbeat.** An SSE endpoint that sends nothing for 30 s is
+  closed by proxies and the app shows "reconnecting"; send a comment line (`: ping`) every
+  ~15 s and keep the connection open.
+- **Relative dates and seeded randomness.** Fixtures with fixed dates age ("3 years ago")
+  and change screenshots; build dates relative to now (`daysAgo(2)`) and freeze the
+  browser clock with `clock` when a screenshot must be stable. Random data comes from a
+  seeded generator so two runs show the same rows (`seedRandom` freezes the page's
+  `Math.random`).
+- **Avatars under a strict CSP.** Remote placeholder images (`https://i.pravatar.cc/…`)
+  are blocked by `img-src 'self'` and look like broken images; serve inline SVG avatars
+  (`data:image/svg+xml,…` only if the CSP allows `data:`, else from the mock's own origin).
+- **Error on demand.** An env switch such as `ERRO_MOCK=/billing` (or `MOCK_ERROR`) makes
+  that route answer 500, so error states are audited without editing the mock.
+- **First-access scenarios.** Switches like `MOCK_FIRST_ACCESS=1` (no data yet, onboarding
+  open, legal terms pending) expose the empty and gated screens that a seeded account
+  never shows.
 
 ## One mock per role
 

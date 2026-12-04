@@ -17,6 +17,22 @@ tab, or when a real device matters (gestures, keyboard, notch, performance).
   'platform=iOS Simulator,name=<device>'`; use Xcode's own tooling/MCP if your agent
   has it.
 
+### Real Safari spot check (macOS)
+
+Playwright WebKit runs the sweeps; real Safari is the final confirmation for what WebKit in
+a test browser cannot reproduce (extensions, the real toolbar, autofill, Safari-specific
+privacy features). Some projects require it before sign-off. Drive it with AppleScript, in
+a window opened for the task, without touching the user's own tabs:
+
+```bash
+osascript -e 'tell application "Safari" to make new document with properties {URL:"https://preview.example.com/"}'
+osascript -e 'tell application "Safari" to do JavaScript "JSON.stringify({w: innerWidth, sw: document.documentElement.scrollWidth})" in current tab of front window'
+screencapture -l "$(osascript -e 'tell application "Safari" to id of front window')" safari.png
+```
+
+(`do JavaScript` needs Safari › Develop › Allow JavaScript from Apple Events.) Close the
+window you opened afterwards. Record the Safari and macOS versions with the result.
+
 ## Android
 
 - Emulator: `emulator -list-avds`, `emulator -avd <name>`.
