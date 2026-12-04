@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { redactSecretsDeep } from "../security/secrets.js";
 import { playwrightInfo } from "./browser.js";
 import { CLI_SCOPE, ConfigError } from "./config.js";
 import { printSection } from "./console-summary.js";
@@ -56,7 +57,7 @@ export function recordSection(run, section, log = console.log) {
   const baseline = baselineFor(run);
   const today = run.today ?? todayIso();
   const normalize = (target) => normalizeTarget(target, config.baseUrl);
-  const rows = section.rows.map((row) => {
+  const rows = section.rows.map(redactSecretsDeep).map((row) => {
     const overridden = applyRuleOverrides(row.findings, config.rules, { today }).map((f) =>
       baseline ? { ...f, isNew: !baseline.prints.has(fingerprint(section.command, row, f, config.baseUrl)) } : f,
     );

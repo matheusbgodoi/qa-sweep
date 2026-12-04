@@ -100,3 +100,52 @@ describe("redaction", () => {
     assert.match(findings[0].message, /rotate it/);
   });
 });
+
+describe("run-wide redaction", () => {
+  it("no output file and no console line carries a secret another finding copied", async () => {
+    const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const { mergeConfig } = await import("../../src/lib/config.js");
+    const { createRun, finalizeRun, recordSection } = await import("../../src/lib/report.js");
+    const { finding } = await import("../../src/lib/rules.js");
+    const key = POSITIVES["Stripe live secret key"];
+    const config = {
+      ...mergeConfig({ baseUrl: "https://app.example.com", reporters: ["html", "junit", "sarif", "github"] }),
+      outDir: mkdtempSync(path.join(tmpdir(), "qa-sweep-redact-")),
+    };
+    const run = createRun(config);
+    const lines = [];
+    const log = (line) => lines.push(String(line));
+    const message = `console error: init failed for key ${key}`;
+    recordSection(
+      run,
+      {
+        command: "layout",
+        name: "layout-chromium",
+        title: "Layout (chromium)",
+        rows: [
+          {
+            heading: "/ @ phone (chromium)",
+            route: "/",
+            profile: "phone",
+            engine: "chromium",
+            findings: [finding("page/console-error", message, { target: message })],
+            raw: { signals: { console: [{ text: message }] } },
+          },
+        ],
+      },
+      log,
+    );
+    finalizeRun(run, {
+      log,
+      env: { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: path.join(config.outDir, "summary.md") },
+    });
+    const files = readdirSync(config.outDir).filter((file) => /\.(json|md|html|xml|sarif)$/.test(file));
+    assert.ok(files.length >= 5, files.join(", "));
+    for (const file of files)
+      assert.ok(!readFileSync(path.join(config.outDir, file), "utf8").includes(key), `${file} carries the key`);
+    assert.ok(!lines.join("\n").includes(key), "the console carries the key");
+    assert.match(lines.join("\n"), new RegExp(redact(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  });
+});

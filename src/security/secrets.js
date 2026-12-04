@@ -4,8 +4,10 @@
  *
  * SAFETY: a secret value never leaves this module. `scanForSecrets` returns
  * redacted hits (first 4 + last 4 characters, length, file, offset); findings
- * are built from those, so no reporter (results.json, HTML, SARIF,
- * annotations) can ever print the value.
+ * are built from those. Other findings and raw evidence that copied the value
+ * (a console error printing the key) go through `redactSecretsDeep` in
+ * recordSection, so no reporter (results.json, HTML, SARIF, annotations, the
+ * console) prints it either.
  *
  * Not implemented on purpose: the "markup echo" probe of G123 (typing an XSS
  * payload into forms) — it is an active attack payload and qa-sweep stays
@@ -82,6 +84,40 @@ export function scanForSecrets(text, file) {
     }
   }
   return hits.sort((a, b) => a.offset - b.offset);
+}
+
+/**
+ * `text` with every credential the scanner recognises replaced by its
+ * redacted form. Other findings copy page text (a console error that prints
+ * the key an SDK failed with): this keeps them from printing the value. Pure.
+ *
+ * @param {string} text
+ */
+export function redactSecrets(text) {
+  const hits = scanForSecrets(text, "");
+  let out = text;
+  let end = Number.POSITIVE_INFINITY;
+  for (const hit of hits.reverse()) {
+    if (hit.offset + hit.length > end) continue; // overlaps a hit already replaced
+    out = `${out.slice(0, hit.offset)}${hit.redacted}${out.slice(hit.offset + hit.length)}`;
+    end = hit.offset;
+  }
+  return out;
+}
+
+/**
+ * Every string inside `value` (rows, findings, raw evidence) through
+ * redactSecrets. Plain objects and arrays are copied; nothing is mutated.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+export function redactSecretsDeep(value) {
+  if (typeof value === "string") return /** @type {T} */ (redactSecrets(value));
+  if (Array.isArray(value)) return /** @type {T} */ (value.map(redactSecretsDeep));
+  if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return /** @type {T} */ (Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactSecretsDeep(v)])));
 }
 
 /** First 4 and last 4 characters: enough to find and rotate the key, useless to an attacker. */
