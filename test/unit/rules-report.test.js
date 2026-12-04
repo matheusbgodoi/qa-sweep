@@ -197,4 +197,17 @@ describe("renderers", () => {
     assert.doesNotMatch(renderJunit(run), /\u0007/);
     assert.equal(renderSarif(run).runs[0].tool.driver.rules[0].id, "page/console-error");
   });
+
+  it("keep JUnit well-formed when page text has U+FFFE, U+FFFF or a lone surrogate", () => {
+    const run = createRun(configIn(tmp()));
+    const title = `Title \uFFFE \uFFFF \uD800 x \uDC00 ok 😀`;
+    run.sections.push({ command: "x", name: "x", title: "X", rows: [rowWith([finding("page/console-error", title)])] });
+    const junit = renderJunit(run);
+    assert.doesNotMatch(
+      junit,
+      /[\uFFFE\uFFFF\uD800-\uDFFF]/u,
+      "u-mode: a pair is one code point, so only lone halves match",
+    );
+    assert.match(junit, /ok 😀/, "a valid surrogate pair (emoji) stays");
+  });
 });

@@ -10,6 +10,16 @@ import {
   renderRulesMarkdown,
 } from "../../src/lib/rules.js";
 
+describe("finding text", () => {
+  it("turns terminal control characters from page text into U+FFFD (no ANSI recolouring or line overwrite)", () => {
+    const f = finding("page/console-error", "a\u001b[31mred\u001b[1A\u001b[2K\u0001\u009b b\tc", { target: "t\u0007" });
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: asserting the control characters are gone.
+    assert.doesNotMatch(f.message + f.target, /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/);
+    assert.match(f.message, /^a\uFFFD\[31mred/);
+    assert.match(f.message, /b\tc$/, "tab stays");
+  });
+});
+
 describe("rule modules", () => {
   it("never define one id twice (the spread in RULES would hide it)", () => {
     const seen = new Map();

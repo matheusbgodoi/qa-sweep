@@ -70,16 +70,24 @@ export function finding(rule, message, extra = {}) {
   };
 }
 
+/** C0 and C1 control characters except tab (line breaks are handled first). */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters removed.
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
+
 /**
  * Text on one line: line breaks become " ⏎ ". Messages carry page-controlled
  * text (console messages, titles); on a line of its own, `::error::` or
  * `::stop-commands::` would be run by GitHub Actions, and every report
- * format expects one line per finding.
+ * format expects one line per finding. Other control characters become
+ * U+FFFD: an ESC sequence from a page could recolour, clear or overwrite
+ * earlier terminal and CI log lines (hiding a NOT-audited line).
  *
  * @param {string} text
  */
 export function singleLine(text) {
-  return String(text).replace(/\r\n|[\r\n\u2028\u2029]/g, " ⏎ ");
+  return String(text)
+    .replace(/\r\n|[\r\n\u2028\u2029]/g, " ⏎ ")
+    .replace(CONTROL_CHARACTERS, "\uFFFD");
 }
 
 /**
