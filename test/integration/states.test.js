@@ -129,17 +129,32 @@ describe("states: which layer the steps opened (D17, D72, D18)", () => {
 });
 
 describe("states: geometry inside the layer (D19, D39)", () => {
+  it("applies the WCAG 2.5.8 spacing and in-sentence exceptions like layout; measures no tap targets when no layer opened", async () => {
+    const { rows } = await sweep([
+      scenario("prefs", "/states/spaced-small", clickText("Open preferences")),
+      scenario("faq", "/states/spaced-small", [{ click: { css: "#q1" } }]),
+    ]);
+    const [prefs, faq] = rows;
+    assert.ok(!rulesOf(prefs).includes("states/tap-target"), text(prefs));
+    assert.match(text(prefs), /states\/tap-target-advisory: .*button «Opt» 75x16/);
+    assert.doesNotMatch(text(prefs), /learn more/, "an inline-block link inside a sentence is part of the text");
+    assert.ok(!rulesOf(faq).some((rule) => rule.startsWith("states/tap-target")), text(faq));
+  });
+
   it("checks inline-block and inline-flex buttons, skips links in running text, splits AA from advisory", async () => {
     const { rows } = await sweep([scenario("filters", "/states/tiny-buttons", clickText("Open filters"))]);
     const tap = rows[0].findings.find((f) => f.rule === "states/tap-target");
     assert.equal(tap.severity, "warning");
-    assert.match(tap.message, /button\.dot 18x18/);
+    // The 18 px dot sits 4 px from the next button: its 24 px circle touches no target (WCAG 2.5.8
+    // spacing exception, as layout judges it), so it is advisory only.
+    assert.doesNotMatch(tap.message, /button\.dot/);
     assert.match(tap.message, /button\.flexbtn «Flex» \d+x20/);
     assert.match(tap.message, /button\.blockbtn «Block» \d+x20/);
     assert.doesNotMatch(tap.message, /terms/);
     const advisory = rows[0].findings.find((f) => f.rule === "states/tap-target-advisory");
     assert.equal(advisory.severity, "info");
     assert.match(advisory.message, /button\.mid «Mid» \d+x32/);
+    assert.match(advisory.message, /button\.dot 18x18/);
     assert.doesNotMatch(advisory.message, /terms|Close/);
   });
 

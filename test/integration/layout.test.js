@@ -76,6 +76,16 @@ describe("layout: false positives stay clean in Chromium and WebKit", () => {
     for (const row of rows) assert.deepEqual(row.findings, [], describeRow(row));
   });
 
+  it("does not report a scroll-driven sticky scene: neither its wiped panel nor its full-viewport stage", async () => {
+    const rows = await sweep(["/layout/sticky-wipe"], { engines: ["chromium", "webkit"] });
+    for (const row of rows) {
+      const scene = row.findings.filter((f) =>
+        ["layout/clipped-by-parent", "layout/fixed-layers-too-tall"].includes(f.rule),
+      );
+      assert.deepEqual(scene, [], describeRow(row));
+    }
+  });
+
   it("does not report invisible reveal animations; the desktop viewport with overflow-x hidden does not scroll", async () => {
     const rows = await sweep(["/layout/aos-hidden"], { engines: ["chromium", "webkit"] });
     for (const row of rows) {

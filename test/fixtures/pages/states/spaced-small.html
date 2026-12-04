@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small but well spaced</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; padding: 16px; }
+  #open { min-height: 48px; min-width: 48px; font-size: 16px; }
+  .row { display: flex; gap: 40px; margin: 40px 0; }
+  .row button { height: 16px; width: 75px; padding: 0; font-size: 12px; }
+  .dialog { position: fixed; inset: 16px; background: #fff; overflow-y: auto; padding: 16px; }
+  .more { display: inline-block; }
+  .close { min-height: 48px; min-width: 48px; }
+</style></head>
+<body><main>
+  <h1>Small but well spaced</h1>
+  <!-- 75 x 16 buttons 40 px apart: under 24 px high, but their 24 px circles touch nothing (WCAG 2.5.8 spacing). -->
+  <div class="row"><button type="button">See</button><button type="button">See</button><button type="button">See</button></div>
+  <details id="faq"><summary id="q1">Question one</summary><p>Answer one.</p></details>
+  <button type="button" id="open">Open preferences</button>
+  <div class="dialog" role="dialog" aria-label="Preferences" hidden id="dialog">
+    <p>We use cookies to measure the audience and to improve the site; you can change this at any time, <a class="more" href="#more">learn more</a> in our policy page for the details.</p>
+    <div class="row"><button type="button">Opt</button><button type="button">Opt</button><button type="button">Opt</button></div>
+    <button type="button" class="close">Close</button>
+  </div>
+</main>
+<script>
+  document.getElementById("open").addEventListener("click", () => (document.getElementById("dialog").hidden = false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") document.getElementById("dialog").hidden = true;
+  });
+</script>
+</body></html>

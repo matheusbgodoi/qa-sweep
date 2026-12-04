@@ -252,11 +252,50 @@ function installHelpers(page) {
 }
 
 async function measureHere(page, options) {
-  const layout = await page.evaluate(measureLayout, options);
+  const layout = await withoutScrollLinkedClips(page, await page.evaluate(measureLayout, options));
   const hits = await page.evaluate(measureHitTest, options);
   const text = await page.evaluate(measureTextLines, options);
   const layers = await page.evaluate(measureFixedLayers, options);
   return { ...layout, ...hits, ...text, layers };
+}
+
+/** How far a pinned scroll scene is scrolled to see whether a clip moves with the scroll. */
+const SCENE_NUDGE_PX = 40;
+
+/**
+ * Drops clips inside a pinned sticky scene that move sideways when the page
+ * scrolls a little: a panel wiped in or out by scroll is the scene, clipped
+ * on purpose until the reader scrolls on. The scroll position is restored.
+ */
+async function withoutScrollLinkedClips(page, layout) {
+  const staged = layout.clippedByParent.filter((c) => c.staged);
+  if (staged.length === 0) return layout;
+  const ids = staged.map((c) => c.staged.id);
+  const lefts = await page.evaluate(
+    async ({ ids, nudge }) => {
+      const dom = window.__qaSweepDom;
+      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const start = window.scrollY;
+      window.scrollTo(0, start + nudge);
+      await frame();
+      await new Promise((done) => setTimeout(done, 100));
+      const byId = new Map(
+        [...document.querySelectorAll("body *")]
+          .filter((el) => ids.includes(dom.identity(el)))
+          .map((el) => [dom.identity(el), Math.round(el.getBoundingClientRect().left)]),
+      );
+      window.scrollTo(0, start);
+      await frame();
+      await new Promise((done) => setTimeout(done, 100));
+      return ids.map((id) => byId.get(id) ?? null);
+    },
+    { ids, nudge: SCENE_NUDGE_PX },
+  );
+  const moved = new Set(staged.filter((c, i) => lefts[i] !== null && Math.abs(lefts[i] - c.staged.left) > 2));
+  const clippedByParent = layout.clippedByParent
+    .filter((c) => !moved.has(c))
+    .map(({ staged: _staged, ...clip }) => clip);
+  return { ...layout, clippedByParent };
 }
 
 function probeOptions(config) {

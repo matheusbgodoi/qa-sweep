@@ -24,6 +24,7 @@ import { locate, runSteps } from "../lib/state-steps.js";
 import { installInteractionObserver } from "../probes/interaction-latency.js";
 import { measureActionReach, measureLayer } from "../probes/layer-probe.js";
 import { findOpenedLayer, installLayerHelpers, isLayerOpen, pageSignature } from "../probes/layer-snapshot.js";
+import { installLayoutHelpers, RUNNING_TEXT_RATIO } from "../probes/layout-helpers.js";
 import { installVisualViewportControl, VISIBLE_FRACTION } from "../probes/visual-viewport.js";
 import { attachSignals } from "../signals/index.js";
 
@@ -180,6 +181,7 @@ async function auditOne({ browser, engine, scenario, mocks, profile, firstProfil
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config);
   const keyboardMode = keyboardModeFor(scenario.keyboard, profile);
   await context.addInitScript(installLayerHelpers);
+  await context.addInitScript(installLayoutHelpers, { runningTextRatio: RUNNING_TEXT_RATIO });
   await context.addInitScript(installInteractionObserver);
   if (keyboardMode === "visual-viewport") await context.addInitScript(installVisualViewportControl);
   const page = await context.newPage();

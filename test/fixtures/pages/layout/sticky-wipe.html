@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scroll-driven sticky scene</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main > h1, main > p { margin: 16px; }
+  /* A 300vh runway with a sticky, full-viewport stage: the usual scrollytelling pattern. */
+  .runway { height: 300vh; position: relative; }
+  .stage { position: sticky; top: 0; height: 100vh; overflow: hidden; background: #222; color: #fff; }
+  /* The panel is wiped in sideways as the reader scrolls through the runway. */
+  .panel { position: absolute; inset: 0; height: 100%; background: #eee; color: #111; padding: 40px; box-sizing: border-box; }
+  .panel h2 { margin: 0; }
+  footer { height: 50vh; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Intro</h1>
+  <p>Scroll down to see the scene.</p>
+  <div style="height: 50vh"></div>
+  <section class="runway"><div class="stage"><div class="panel" id="p"><h2>Connect your presence. Grow your reach.</h2><p>This panel slides in as you scroll through the section.</p></div></div></section>
+  <footer>End of the page.</footer>
+</main>
+<script>
+  const runway = document.querySelector(".runway");
+  const panel = document.getElementById("p");
+  const update = () => {
+    const box = runway.getBoundingClientRect();
+    const progress = Math.min(1, Math.max(0, -box.top / (box.height - innerHeight)));
+    panel.style.transform = `translateX(${(1 - progress) * 100}%)`;
+  };
+  addEventListener("scroll", update, { passive: true });
+  update();
+</script>
+</body></html>

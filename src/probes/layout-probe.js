@@ -116,7 +116,13 @@ export function measureLayout(options) {
     const clipperStyle = getComputedStyle(clipper);
     if (/auto|scroll/.test(clipperStyle.overflowX) && clipper.scrollWidth > clipper.clientWidth + 1) continue;
     if (isMovingTrack(el, clipper)) continue;
-    clippedByParent.push({ target: label(el), excess, parent: label(clipper) });
+    clippedByParent.push({
+      target: label(el),
+      excess,
+      parent: label(clipper),
+      // Inside a pinned scroll scene the clip may be the scene itself: the caller re-checks after a nudge.
+      ...(layout.stickyStageOf(clipper) ? { staged: { id: dom.identity(el), left: Math.round(rect.left) } } : {}),
+    });
   }
 
   /* ── fixed bottom bar (tab bar, cookie banner, sticky save bar) ──────── */
@@ -144,15 +150,7 @@ export function measureLayout(options) {
     "reset",
     "image",
   ]);
-  /** The area that answers a tap: a small input inside a bigger <label> has the label's. */
-  /** What a tap on the control hits: the wrapping <label> of an input when it is larger, else the control. */
-  const tapAreaOf = (el, rect) => {
-    const wrapper = el.tagName === "INPUT" ? el.closest("label") : null;
-    const labelRect = wrapper?.getBoundingClientRect();
-    if (!labelRect || labelRect.width * labelRect.height <= rect.width * rect.height) return { area: el, rect };
-    return { area: wrapper, rect: labelRect };
-  };
-  const targets = [];
+  const tapControls = [];
   const iosZoomInputs = [];
   const coveredByBar = [];
   for (const el of document.querySelectorAll(controlSelector)) {
@@ -164,9 +162,7 @@ export function measureLayout(options) {
     if (el.closest("details:not([open])") && !el.closest("summary")) continue;
     if (isScreenReaderOnly(el) || dom.isInvisible(el)) continue;
 
-    // A link inside running text is a word, not a standalone tap target (WCAG 2.5.8 inline exception).
-    const inline = style.display === "inline" && layout.inRunningText(el, { prose });
-    targets.push({ el, ...tapAreaOf(el, rect), inline });
+    tapControls.push(el);
 
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
       const type = (el.getAttribute("type") || "text").toLowerCase();
@@ -185,47 +181,11 @@ export function measureLayout(options) {
     }
   }
 
-  /* ── tap-target size: WCAG 2.5.8 (AA, with its spacing exception) and the advisory size ─ */
-  const centreOf = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-  const distanceToRect = (p, r) =>
-    Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom));
-  const isUndersized = (t) => !t.inline && Math.min(t.rect.width, t.rect.height) < minTapTargetAA;
-  const related = (a, b) => a.contains(b) || b.contains(a);
-  /**
-   * The neighbour cannot be tapped where it meets the circle: another element
-   * (an opaque fixed header it scrolled under) wins the hit test at the
-   * centre of their overlap. Outside the viewport nothing is judged.
-   */
-  const isOccludedNear = (other, centre, radius) => {
-    const left = Math.max(other.rect.left, centre.x - radius);
-    const right = Math.min(other.rect.right, centre.x + radius);
-    const top = Math.max(other.rect.top, centre.y - radius);
-    const bottom = Math.min(other.rect.bottom, centre.y + radius);
-    if (right < left || bottom < top) return false;
-    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-    // The label text of a label-wrapped input is part of its tap area, not something above it.
-    return Boolean(hit) && !other.area.contains(hit) && !hit.contains(other.el);
-  };
-  /** A 24 px circle centred on an undersized target touches no other target and no other undersized circle. */
-  const isSpaced = (t) => {
-    const centre = centreOf(t.rect);
-    const radius = minTapTargetAA / 2;
-    return targets.every((other) => {
-      if (other === t || other.inline || related(t.el, other.el)) return true;
-      if (distanceToRect(centre, other.rect) < radius) return isOccludedNear(other, centre, radius);
-      if (!isUndersized(other)) return true;
-      const c = centreOf(other.rect);
-      return Math.hypot(centre.x - c.x, centre.y - c.y) >= minTapTargetAA;
-    });
-  };
-  const smallTargets = [];
-  const advisoryTargets = [];
-  for (const t of targets) {
-    if (t.inline) continue;
-    const size = { target: label(t.el), w: Math.round(t.rect.width), h: Math.round(t.rect.height) };
-    if (isUndersized(t) && !isSpaced(t)) smallTargets.push(size);
-    else if (Math.min(t.rect.width, t.rect.height) < minTapTarget) advisoryTargets.push(size);
-  }
+  /* ── tap-target size: WCAG 2.5.8 (AA, with its spacing and inline exceptions) and the advisory size ─ */
+  const sizeOf = ({ el, rect }) => ({ target: label(el), w: Math.round(rect.width), h: Math.round(rect.height) });
+  const tapTargets = layout.classifyTapTargets(tapControls, { minAA: minTapTargetAA, advisory: minTapTarget, prose });
+  const smallTargets = tapTargets.small.map(sizeOf);
+  const advisoryTargets = tapTargets.advisory.map(sizeOf);
 
   /* ── text clipped without an ellipsis, and values cut by one ──────────── */
   const valueOnly = new RegExp(`^(?:${options.valuePattern})$`, "u");

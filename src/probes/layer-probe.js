@@ -1,7 +1,8 @@
 /**
  * Runs INSIDE the page. Measures the layer the steps opened (an element handle
  * found by layer-snapshot.js) or, when nothing opened, the page's <main>.
- * Needs the DOM and layer helpers (createQaContext + installLayerHelpers).
+ * Needs the DOM, layer and layout helpers (createQaContext, installLayerHelpers,
+ * installLayoutHelpers).
  *
  * @param {{ layer: Element | null, ignoreSelectors: string[], minTapTarget: number, minTapTargetAA: number }} options
  */
@@ -9,7 +10,7 @@ export function measureLayer(options) {
   const { layer, ignoreSelectors, minTapTarget, minTapTargetAA } = options;
   const dom = window.__qaSweepDom;
   const layers = window.__qaSweepLayers;
-  if (!dom || !layers) throw new Error("dom helpers missing");
+  if (!dom || !layers || !window.__qaSweepLayout) throw new Error("dom helpers missing");
   const ignored = ignoreSelectors.join(", ");
   const vw = document.documentElement.clientWidth;
   const vh = document.documentElement.clientHeight;
@@ -31,32 +32,17 @@ export function measureLayer(options) {
     .filter((c) => !dom.isScreenReaderOnly(c.el, ignoreSelectors))
     .filter((c) => !(ignored && c.el.closest(ignored)));
 
-  // A link inside running text is a word, not a standalone tap target: its
-  // nearest block ancestor holds much more text than the link itself.
-  const inRunningText = (c) => {
-    if (c.el.tagName !== "A" || c.style.display !== "inline") return false;
-    let block = c.el.parentElement;
-    while (block && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
-    const own = (c.el.textContent || "").trim().length;
-    return Boolean(block) && own > 0 && (block.textContent || "").trim().length >= 2.5 * own;
-  };
-  // A 16px checkbox inside a tall clickable <label> has the label's area.
-  const tapSize = (c) => {
-    const labelRect = c.el.tagName === "INPUT" ? c.el.closest("label")?.getBoundingClientRect() : null;
-    return {
-      w: Math.max(c.rect.width, labelRect?.width ?? 0),
-      h: Math.max(c.rect.height, labelRect?.height ?? 0),
-    };
-  };
-  const smallTargets = [];
-  const advisoryTargets = [];
-  for (const c of controls) {
-    if (inRunningText(c)) continue;
-    const size = tapSize(c);
-    const entry = { target: label(c.el), w: Math.round(c.rect.width), h: Math.round(c.rect.height) };
-    if (size.w < minTapTargetAA || size.h < minTapTargetAA) smallTargets.push(entry);
-    else if (size.w < minTapTarget || size.h < minTapTarget) advisoryTargets.push(entry);
-  }
+  // Tap targets of the opened layer only, judged like layout (WCAG 2.5.8 spacing and in-sentence exceptions).
+  // With no layer, the page is layout's to judge: measuring <main> again would only repeat it.
+  const sizeOf = ({ el, rect }) => ({ target: label(el), w: Math.round(rect.width), h: Math.round(rect.height) });
+  const tapTargets = layer
+    ? window.__qaSweepLayout.classifyTapTargets(
+        controls.map((c) => c.el),
+        { minAA: minTapTargetAA, advisory: minTapTarget },
+      )
+    : { small: [], advisory: [] };
+  const smallTargets = tapTargets.small.map(sizeOf);
+  const advisoryTargets = tapTargets.advisory.map(sizeOf);
 
   const offscreen = controls
     .filter((c) => c.rect.top > vh - 4 || c.rect.bottom < 4)

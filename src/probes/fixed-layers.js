@@ -7,6 +7,8 @@
  *   their gap to the edge they are anchored to, so the caller can compare stops.
  * - layers: outermost fixed/stuck boxes that carry text or controls and are
  *   painted above the content (a hit-test lands on them), clamped to the viewport.
+ *   A sticky full-viewport stage on a taller runway (a scroll-driven scene) is
+ *   the content, not a layer over it.
  *
  * @param {{ ignoreSelectors: string[] }} options
  */
@@ -81,6 +83,8 @@ export function measureFixedLayers({ ignoreSelectors }) {
 
     const outermost = !el.parentElement || !layout.pinnedLayerOf(el.parentElement);
     if (!stuck || !outermost || style.pointerEvents === "none" || !hasContent(el)) continue;
+    // A pinned scrollytelling stage is the content itself: it unpins with its runway.
+    if (layout.stickyStageOf(el) === el) continue;
     if (!isOnTop(el, rect)) continue;
     const top = Math.max(rect.top, 0);
     const bottom = Math.min(rect.bottom, vh);
