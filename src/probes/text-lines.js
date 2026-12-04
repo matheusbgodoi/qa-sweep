@@ -141,9 +141,15 @@ export function measureTextLines({ ignoreSelectors, valuePattern, labelMax }) {
 
   /* ── short labels that wrapped ────────────────────────────────────────── */
   const LABELS = 'button, [role="button"], a[href], label, summary, [role="tab"], [role="menuitem"], th';
-  /** Two block boxes are two lines by construction, not a label that did not fit. */
+  /**
+   * Lines forced by the markup, not a label that did not fit: two block boxes,
+   * a block box next to the label's own text ("WhatsApp" + a block number),
+   * or a <br>.
+   */
   const isMultiBlock = (el) => {
-    let blocks = 0;
+    if (el.querySelector("br")) return true;
+    const ownText = [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    let blocks = ownText ? 1 : 0;
     for (const child of el.querySelectorAll("*")) {
       if (!layout.textOf(child) || child.getBoundingClientRect().height === 0) continue;
       if (/^(block|flex|grid|list-item|table)$/.test(getComputedStyle(child).display) && ++blocks > 1) return true;

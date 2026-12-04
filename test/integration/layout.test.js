@@ -66,6 +66,8 @@ describe("layout: false positives stay clean in Chromium and WebKit", () => {
     "/layout/label-wrap-exceptions",
     "/layout/transition-header",
     "/layout/details-faq",
+    "/layout/scaled-hero",
+    "/layout/label-block-lines",
   ];
 
   it("reports nothing on off-canvas drawers, sr-only variants, marquees, wrap exceptions, a shrinking header and closed details", async () => {
@@ -113,6 +115,11 @@ describe("layout: planted defects", () => {
       describeRow(phone),
     );
     assert.deepEqual(rowFor(rows, { route: "/layout/nav-li-links", profile: LAPTOP.name }).findings, []);
+  });
+
+  it("does not count links hidden under an opaque fixed header as neighbours of a narrow logo", async () => {
+    const rows = await sweep(["/layout/header-over-links"], { engines: ["chromium", "webkit"] });
+    for (const row of rows) assert.deepEqual(findingsOf(row, "layout/tap-target"), [], describeRow(row));
   });
 
   it("reports 40px footer links and a spaced 20px icon as advisory info, not as WCAG 2.5.8 warnings", async () => {

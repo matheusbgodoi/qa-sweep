@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixed header over scrolled links</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  /* An opaque fixed header with a narrow 16x44 logo link: at the end of scroll, page links pass under it. */
+  header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; z-index: 10; }
+  header .brand { position: absolute; left: 16px; top: 8px; display: block; width: 16px; height: 44px; font-weight: 700; color: #111; text-decoration: none; }
+  main { padding: 76px 16px 0; }
+  .filler { height: 1200px; }
+  /* The last section is exactly one viewport tall: at 100 % scroll its first row sits under the header. */
+  .last { height: 100vh; }
+  .last a { display: block; min-height: 44px; color: #0b4f9c; }
+</style></head>
+<body>
+<header><a class="brand" href="/">K</a></header>
+<main>
+  <h1>About us</h1>
+  <p class="filler">A long page about the company.</p>
+  <section class="last">
+    <a href="#whatsapp">WhatsApp</a>
+    <a href="#mail">E-mail</a>
+  </section>
+</main>
+</body></html>

@@ -52,6 +52,19 @@ export function measureLayout(options) {
     el.matches("a[href], button, input, select, textarea, img, [role='button']") ||
     el.querySelector("a[href], button, input, select, textarea, img");
 
+  /**
+   * A media-only container enlarged with a transform (parallax or zoom on a
+   * cover image): its cut edges are the effect, not content being lost.
+   */
+  const isScaledDecoration = (el) => {
+    if ((el.textContent || "").trim().length > 0) return false;
+    if (el.querySelector("a[href], button, input, select, textarea")) return false;
+    const transform = getComputedStyle(el).transform;
+    if (!transform || transform === "none") return false;
+    const { a, b } = new DOMMatrixReadOnly(transform);
+    return Math.hypot(a, b) > 1.001;
+  };
+
   /** A marquee or a staged element: animated now, or a track far wider than its window. */
   const isMovingTrack = (el, clipper) => {
     if (el.getBoundingClientRect().width >= clipper.getBoundingClientRect().width * 2) return true;
@@ -91,8 +104,10 @@ export function measureLayout(options) {
       pushesViewport.push({ target: label(el), excess });
       continue;
     }
-    if (!hasContent(el)) continue;
+    if (!hasContent(el) || isScaledDecoration(el)) continue;
     const rect = el.getBoundingClientRect();
+    // Only what this scroll stop shows: a clip thousands of pixels away is measured at its own stop.
+    if (rect.bottom <= 0 || rect.top >= vh) continue;
     const clipRect = clipper.getBoundingClientRect();
     const visible = Math.min(rect.right, clipRect.right) - Math.max(rect.left, clipRect.left);
     // Fully hidden (a parked slide or drawer) is staging; fully visible is fine.
@@ -176,13 +191,27 @@ export function measureLayout(options) {
     Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom));
   const isUndersized = (t) => !t.inline && Math.min(t.rect.width, t.rect.height) < minTapTargetAA;
   const related = (a, b) => a.contains(b) || b.contains(a);
+  /**
+   * The neighbour cannot be tapped where it meets the circle: another element
+   * (an opaque fixed header it scrolled under) wins the hit test at the
+   * centre of their overlap. Outside the viewport nothing is judged.
+   */
+  const isOccludedNear = (other, centre, radius) => {
+    const left = Math.max(other.rect.left, centre.x - radius);
+    const right = Math.min(other.rect.right, centre.x + radius);
+    const top = Math.max(other.rect.top, centre.y - radius);
+    const bottom = Math.min(other.rect.bottom, centre.y + radius);
+    if (right < left || bottom < top) return false;
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return Boolean(hit) && !other.el.contains(hit) && !hit.contains(other.el);
+  };
   /** A 24 px circle centred on an undersized target touches no other target and no other undersized circle. */
   const isSpaced = (t) => {
     const centre = centreOf(t.rect);
     const radius = minTapTargetAA / 2;
     return targets.every((other) => {
       if (other === t || other.inline || related(t.el, other.el)) return true;
-      if (distanceToRect(centre, other.rect) < radius) return false;
+      if (distanceToRect(centre, other.rect) < radius) return isOccludedNear(other, centre, radius);
       if (!isUndersized(other)) return true;
       const c = centreOf(other.rect);
       return Math.hypot(centre.x - c.x, centre.y - c.y) >= minTapTargetAA;
