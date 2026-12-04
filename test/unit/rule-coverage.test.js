@@ -20,7 +20,6 @@ const KNOWN_UNTESTED = Object.freeze([
   "content/added",
   "perf/fcp",
   "links/mixed-content",
-  "seo/sitemap",
   "visual/size-changed",
 ]);
 

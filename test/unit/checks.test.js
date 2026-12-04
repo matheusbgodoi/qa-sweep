@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PNG } from "pngjs";
-import { normalizeHref, readSitemap } from "../../src/commands/links.js";
+import { normalizeHref } from "../../src/commands/links.js";
 import { perfFindings, summarize } from "../../src/commands/perf.js";
 import { blocksEverything, seoFindings } from "../../src/commands/seo.js";
 import { compareImages, imagesDiffer } from "../../src/lib/image-diff.js";
+import { readSitemap } from "../../src/lib/sitemap.js";
 import { cookieFindings } from "../../src/security/cookies.js";
 import { cspFindings } from "../../src/security/csp.js";
 import { headerFindings } from "../../src/security/headers.js";
@@ -167,13 +168,18 @@ describe("links", () => {
   });
 
   it("reads sitemap indexes and maps production URLs onto the server under test", async () => {
+    // The child sitemap named on the production host is read from the server under test.
     const files = {
       "http://127.0.0.1:3000/sitemap.xml":
         "<sitemapindex><sitemap><loc>https://prod.test/pages.xml</loc></sitemap></sitemapindex>",
-      "https://prod.test/pages.xml":
+      "http://127.0.0.1:3000/pages.xml":
         "<urlset><url><loc>https://prod.test/</loc></url><url><loc> https://prod.test/a?b=1&amp;c=2 </loc></url></urlset>",
     };
-    const fetchImpl = async (url) => ({ ok: url in files, text: async () => files[url] });
+    const fetchImpl = async (url) => ({
+      ok: url in files,
+      status: url in files ? 200 : 404,
+      text: async () => files[url],
+    });
     assert.deepEqual(await readSitemap("http://127.0.0.1:3000", fetchImpl), ["/", "/a?b=1&c=2"]);
   });
 });

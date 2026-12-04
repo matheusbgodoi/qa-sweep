@@ -83,6 +83,8 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 |---|---|---|
 | `redirects/status` | error | The HTTP status differs from the expected one. |
 | `redirects/location` | error | The Location header differs from the expected target. |
+| `redirects/query-dropped` | error | With preserveQuery, the redirect lost the query string (a qa_sweep_marker=1 parameter is sent and must survive in Location): campaign and tracking parameters would be lost. |
+| `redirects/not-https` | error | With expectHttps, the redirect's Location is not an https:// URL. |
 
 ## content
 
@@ -130,25 +132,35 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 
 | Rule | Default | What it means |
 |---|---|---|
-| `links/broken` | error | A link points to a URL that answers 4xx/5xx or does not answer. |
+| `links/broken` | error | A link points to a URL that answers 4xx/5xx or does not answer. A crawled page that answers 4xx/5xx is reported here, on the pages linking to it, and is not crawled further. |
 | `links/failed-request` | error | A subresource (script, style, image, font, XHR) failed or returned 4xx/5xx. |
 | `links/mixed-content` | error | An HTTPS page loads an http:// resource, which browsers block or warn about. |
+| `links/unverifiable` | info | A link to another site answered 401, 403, 429 or 999 (bot protection or rate limiting): it may work in a browser, check it by hand. |
+| `links/redirected` | info | A same-site link points to a permanent redirect (301/308); link the final URL instead. Temporary redirects (302/307, e.g. login bounces) are not reported. |
+| `links/redirect-chain` | info | A same-site link goes through two or more redirects before reaching a page; each hop costs a round trip. |
+| `links/crawl-truncated` | warning | The crawl stopped at links.maxPages with URLs still queued, so part of the site was not checked; raise links.maxPages. |
 
 ## seo
 
 | Rule | Default | What it means |
 |---|---|---|
 | `seo/title` | warning | The <title> is missing, duplicated or outside 10–60 characters. |
-| `seo/meta-description` | warning | The meta description is missing or outside 50–160 characters. |
-| `seo/canonical` | warning | The canonical link is missing, relative, multiple or cross-origin. |
+| `seo/meta-description` | warning | The meta description is missing, outside 50–160 characters, or the same as another route's. |
+| `seo/canonical` | warning | The canonical link is missing, relative or multiple; does not name the route (compared with seo.canonicalOrigin + the route when set, else by path); is shared by different routes or points every page to the home page; or its target, when it is on the site under test, does not answer 200 directly, is noindex or declares another canonical. |
 | `seo/noindex` | error | The page is excluded from search (noindex in meta robots or X-Robots-Tag). |
 | `seo/lang` | warning | The <html> element has no lang attribute. |
 | `seo/viewport` | error | The viewport meta tag is missing or disables zoom. |
 | `seo/h1` | info | The page should have exactly one <h1>. |
 | `seo/open-graph` | info | Open Graph tags (og:title, og:description, og:image) are missing. |
 | `seo/structured-data` | warning | A JSON-LD block is not valid JSON. |
-| `seo/robots-txt` | warning | robots.txt is missing, unreachable or blocks the whole site. |
-| `seo/sitemap` | info | sitemap.xml is missing or invalid. |
+| `seo/robots-txt` | warning | robots.txt is missing, unreachable or blocks the whole site; or (info) declares no Sitemap: line. |
+| `seo/sitemap` | info | No sitemap resolves: neither the robots.txt Sitemap: lines nor /sitemap.xml, /sitemap-index.xml or /sitemap_index.xml answer a valid <urlset> or <sitemapindex>. |
+| `seo/hreflang` | warning | An hreflang annotation is relative or has an invalid language code, the page has no self-referencing annotation, or an alternate on the site under test does not link back. |
+| `seo/soft-404` | error | A random missing path (/qa-sweep-404-<random>) answers 2xx instead of 404/410: every typo and dead link looks like a real page to search engines. Only when seo.soft404 and seo.expectIndexable. |
+| `seo/sitemap-url-status` | warning | A crawled sitemap URL does not answer 200 directly: it fails, redirects, is noindex or declares another canonical. Sitemaps should list final, indexable URLs only. |
+| `seo/orphan-page` | info | A sitemap URL that no crawled page links to. Only reported when the crawl visited every queued URL. |
+| `seo/missing-from-sitemap` | info | A crawled, indexable, self-canonical page (without a query string) is not listed in the sitemap. |
+| `seo/duplicate-url` | info | Two forms of one URL (trailing slash or letter case) both answer 200 without a redirect or a shared canonical. |
 
 ## security
 
