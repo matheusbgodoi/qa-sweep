@@ -41,10 +41,30 @@ Raw data: `qa-results/*.json`, screenshots in `qa-results/screenshots/`.
 
 <surfaces, devices or states not audited, and why>
 
+Coverage (from `results.json` → `coverage`): checks <run of configured>, engines <…>,
+routes <run of configured>, partial: <yes/no — reasons>.
+NOT audited screens: <every run/not-audited and run/failed row, with its reason>.
+NOT VERIFIED: <claims you could not measure and why>.
+
+## Gates run
+
+<each command with its exit code and totals: errors / warnings / info>
+
+**Verdict:** PASS | FAIL | NOT COVERED (<what was not covered>)
+
 ## 5. How to repeat
 
 <exact commands: checkout, build, serve, mock, sweeps>
 ```
+
+## Honesty practices
+
+- A detector criterion that turned out wrong is corrected in the report, not silently
+  dropped: say what was wrong and what changed.
+- Name every pending item; never let "everything else is fine" cover what was not run.
+- A partial run is never a pass: the verdict is NOT COVERED with the gap named.
+- Hardening notes (missing optional headers, info findings) are not defects: keep them in
+  their own list, and say what is already good.
 
 ## Severity guide
 

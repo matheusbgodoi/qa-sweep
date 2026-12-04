@@ -146,8 +146,11 @@ anything a false positive — or a pass.
 For each finding, in the HTML report or `results.json`:
 
 1. **Reproduce** it: open the route at that profile and engine, look at the screenshot.
-2. **Classify**: real defect, accepted (document why, then `rules: { "<id>": "off" }` or
-   lower its severity), or a tool false positive (report it upstream with a minimal page).
+2. **Classify**: real defect, accepted (a `waivers` entry with its `reason` and an
+   `until` date — it stays in the report and comes back when it expires; prefer it to
+   `rules: { "<id>": "off" }`), needs validation (keep it, say what would settle it), or a
+   tool false positive (report it upstream with a minimal page). Keep rejected leads with
+   their reason.
 3. **Never drop a "NOT audited" / `run/failed` / `states/not-triggered` row**: something
    was not checked. Fix the config or the environment and rerun.
 
@@ -173,13 +176,34 @@ to a half). Also cover, as the product requires:
 - Real devices for anything touch- or keyboard-critical; native shells and desktop apps:
   [references/native-and-desktop.md](references/native-and-desktop.md).
 - Field performance (CrUX / RUM) — lab numbers are for regressions, not for what users feel.
+- **Manual security checks, with the team's own test accounts** — what the CLI deliberately
+  does not do: authorization between two accounts (can user A open user B's record by
+  changing an id?), role changes, session expiry and logout, rate limits on login and
+  password reset, file-upload handling. Ask before testing anything that writes data.
+
+### Security rules of engagement
+
+`qa-sweep security` is black-box and non-destructive: GET/HEAD only, to the app's own
+origin, no payloads, no fuzzing, no crafted headers. The default probes fetch the page a few
+times, a random 404 path and (for an https host) `http://<host>/`. The active probes
+`security.probes.exposedFiles` and `security.probes.cors` are **off** by default: before
+enabling them against production, tell whoever owns its WAF and alerting (they look like
+reconnaissance), and never probe a host you are not authorised to test.
+
+### Secrets found during QA
+
+A credential in a bundle, a page or a log is reported **redacted** (first and last four
+characters and its length) in every qa-sweep output. Keep it that way: never paste the
+value into the report, a ticket, chat or a commit; refer to it by its redacted fingerprint
+and file. Ask the owner to **rotate it first**, then remove it from client code.
 
 ## 9. Fix → re-measure
 
 For every fix: rerun the exact slice that found it and attach before/after
 numbers. A fix is done only when the measurement is clean in **both** engines.
 Keep the first run's `qa-results/results.json` as a baseline and rerun with
-`--baseline <old>/results.json` to see which findings are new and which are gone.
+`--baseline <old>/results.json` to see which findings are new and which are gone (resolved
+findings are listed only for screens audited in both runs).
 
 ## 10. Report
 
@@ -188,6 +212,11 @@ reflects user impact (who, how often, can they recover), not how the code looks.
 Each finding: where (route @ profile @ engine), the rule id, what was measured,
 impact, fix, re-measurement. Keep `qa-results/` (HTML, JSON, screenshots) next
 to the report.
+
+Be exact about coverage: copy `results.json` → `coverage` (checks run, engines, routes
+run of configured, `partial` and its reasons) into the report, list every NOT audited
+screen, and end with one verdict line — **PASS**, **FAIL** or **NOT COVERED** (partial:
+say what was not covered). Never call a partial run a pass.
 
 ## 11. Put it in CI (optional, when asked)
 
@@ -205,5 +234,7 @@ branches, stashes or data.
 ## Exit codes
 
 `0` clean · `1` findings at or above `failOn` (default `warning`) · `2` usage,
-config or setup problem (server not answering, browser missing, invalid config).
-Safe to wire into CI as-is.
+config or setup problem (server not answering, browser missing, invalid config,
+styles that did not load, most screens NOT audited) · `3` internal error (a
+qa-sweep bug: rerun with `QA_SWEEP_DEBUG=1` and report it). Safe to wire into CI
+as-is.

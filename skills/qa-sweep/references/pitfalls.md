@@ -91,3 +91,15 @@ tool call is running. Slice: ~3 routes (~27 combinations, ~90s) per call.
 **Pages that poll never reach network idle.** The CLI waits for
 `domcontentloaded`, then caps network-idle at `networkIdleTimeoutMs`, then
 scrolls — scrolling is what guarantees a finished layout.
+
+**Mac profile names with Windows scrollbars.** `classicScrollbars` (default on)
+gives every non-touch Chromium profile — `macbook-*` included — a classic,
+15 px scrollbar, like Windows and Linux. A `100vw` overflow reported on a Mac
+profile is what Windows users see, not what macOS (overlay scrollbars) shows.
+Set `classicScrollbars: false` to measure the macOS experience.
+
+**WebKit and redirects.** WebKit cannot be handed a redirect response from an
+interception, so qa-sweep lets the browser replay each redirect itself. With
+`auth.headers`, the headers ride along only when the whole redirect chain stays
+on the app's origin; a chain that leaves it is replayed without them (the
+screen is reported as redirected anyway).

@@ -4,6 +4,77 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] — unreleased
+
+### Breaking-ish changes
+
+- **Re-create baselines**: finding fingerprints are now stable across runs (normalised
+  targets), so a `--baseline` recorded with 1.0 marks every finding as new once.
+- `layout/redirected` is gone: a route that lands elsewhere is `run/not-audited` (the old
+  id is still accepted in `rules` and `waivers`, with a warning). `run/*` findings can never be
+  turned off or downgraded, and a run where most screens were not audited exits **2**.
+- Tap targets: WCAG 2.5.8 AA (24 px, with the spacing exception) is the warning
+  (`layout/tap-target`); 44 px is advisory info (`layout/tap-target-advisory`).
+- Security header findings on a local or private host are info (`security/local-headers`);
+  `security.expectHeadersLocally: true` restores 1.0 behaviour.
+- Routes the 1.0 slug could not tell apart (query strings, nested paths, non-ASCII) get a
+  hashed file-name suffix: their visual baselines are created again.
+- Relative paths in the config (`auth.storageState`, `baseline`, `outDir`, …) resolve from
+  the config file's directory, not the current directory.
+- Exit code **3** is reserved for internal errors (a qa-sweep bug).
+- The GitHub Action installs qa-sweep in an isolated prefix: a `.mjs`/`.js` config that
+  imports `"qa-sweep"` needs it as a project devDependency.
+
+### Added
+
+- The **wrong-screen guard** in every check (`screen.*`: ready selectors, blocked text,
+  expected statuses, allowed redirects, rate-limit retry), `run/dev-build`, run coverage and
+  provenance in `results.json`, `expectRevision`.
+- `qa-sweep merge` for sliced runs; `--summary`/`--full` console output; waivers with a
+  reason and an expiry; `--clock`, `seedRandom`, `cookies`, `network.block` /
+  `--block-third-party`, `--page-delay`, `--extended-profiles`, `--screenshot-format`,
+  unattended `login --scripted / --until-url / --until-cookie`.
+- Layout: scroll stops, hit-tests, `--expand`, `--widths`, worst-case data
+  (`--pseudo-locale worst`), classic scrollbars.
+- States: real layer detection (including a menu positioned absolute inside a fixed nav),
+  iOS keyboard simulation, focus rules, network mocks and `expect` steps.
+- A11y: a keyboard walk that reaches links in WebKit, frames and shadow roots, focus
+  obscured, indicator contrast (the browser's own ring is exempt), change on focus, text
+  resize, label and duplicate-id checks, non-semantic controls, autoplay.
+- Perf: correct TBT, LCP breakdown and attribution, CLS attribution, network diagnostics.
+- SEO and links: sitemap discovery, base paths, origin aliases, cross-page SEO, link
+  redirects and chains.
+- Security: parsed CSP, CSP violations, first-party cookies, secrets in bundles (redacted),
+  supply-chain rules, error disclosure, HTTP→HTTPS, static nonces, opt-in exposed-file and
+  CORS probes. See the README's rules of engagement.
+- Visual: `visual.stepped` (settled captures, diffs name the step), blank-capture warning.
+
+### Fixed
+
+- WebKit no longer hangs on redirects that qa-sweep intercepts (local hosts, `auth.headers`);
+  same-origin redirect chains keep `auth.headers`, chains that leave the origin never get
+  them.
+- `perf` with `auth.headers` measures through the throttled network (it measured at
+  localhost speed before).
+- A first route that does not load no longer aborts the run as an internal error; a broken
+  `.mjs` config is a config error (exit 2).
+- No false positives from: web-component apps (shadow DOM text), SPAs writing state into the
+  query string, requests qa-sweep blocked itself, date/time inputs, video controls and
+  closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
+  under a fixed header, scaled hero images, labels split on purpose, a CSP violation
+  reported twice, a stylesheet redirected to a CDN, tenants of shared hosting suffixes
+  (`*.vercel.app`, `*.github.io`, …) treated as first party.
+
+### Security
+
+- Page-controlled text in findings is kept on one line, so a page under test cannot inject
+  GitHub Actions workflow commands into the CI log.
+- A credential the scanner recognises is redacted in every finding and raw value, not only
+  in `security/secret-in-bundle`.
+- `auth.headers` and credentials never follow a redirect to another origin (Node probes and
+  browser).
+- The GitHub Action no longer interpolates inputs into shell scripts and pins its release.
+
 ## [1.0.0] — 2026-12-03
 
 ### Added

@@ -2,7 +2,8 @@
 
 Most of a product lives behind a login. A sweep that silently audits the login
 page 40 times (because every route redirected there) is worse than no sweep:
-watch for `layout/redirected` findings — they mean the screen was **not** audited.
+watch for `run/not-audited` findings (`redirected to /login`) — they mean the screen was
+**not** audited; when most screens bounce the run exits 2.
 
 ## Option 1 — a saved session (`qa-sweep login`)
 

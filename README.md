@@ -139,6 +139,27 @@ Each check is a command, and `all` runs the ones listed in `checks` (default: ev
 except `visual`, which needs baselines). Every finding has a [rule id](docs/rules.md) and a
 default severity you can change.
 
+### Every screen first: the wrong-screen guard
+
+Before any check measures a screen, qa-sweep asks whether the screen in the browser is the
+one that was requested. A login wall, an HTTP error, a plan-limit page, a missing app shell
+or an empty page is **not** the route: auditing it would report a clean (or broken) screen
+nobody asked about. Such a row becomes one finding instead:
+
+| Rule | What it means |
+|---|---|
+| `run/not-audited` | The screen is not the one requested (redirected elsewhere, answered ≥ 400, matched `screen.blockedText`, `screen.ready` never appeared, or the page is empty). Nothing about the route was audited. |
+| `run/failed` | The page could not be loaded or measured (timeout, crash). |
+| `run/dev-build` | The server is a development build (HMR client, dev React): performance, security and SEO numbers do not represent production. |
+| `run/waiver-expired` | A waiver passed its `until` date. |
+
+`run/*` findings can never be turned off or downgraded. When more than half of the screens
+(`screen.maxNotAuditedRatio`) were not audited, the run exits **2**: usually the session is
+missing or expired. A page that adds query parameters to its own URL on load (an SPA writing
+`?page=1&sort=popular`) is the same screen; a different path is not. Routes that are meant to
+redirect go in `screen.allowRedirects` (or `redirects`). Text inside web components (open
+shadow roots) counts as content.
+
 ### `layout` — responsive layout
 
 Every route × every device profile × every engine. The page is loaded, scrolled in
@@ -168,13 +189,18 @@ after animations and transitions settle. A finding first seen below the top says
 | `layout/covered-by-fixed-bar` | A control still under a fixed/sticky bottom bar **with the page scrolled to the end** — no gesture can reach it. |
 | `layout/clipped-text` | Text cut by `overflow: hidden` without an ellipsis, so the reader cannot tell it is truncated. |
 | `page/console-error` | `console.error` output and uncaught exceptions, including failed asset loads. |
-| `layout/redirected` | The route redirected elsewhere (usually: no session) — the requested screen was not audited. |
+
+The full list, including `layout/content-cut-off`, `layout/fixed-layers-too-tall` and the
+`page/*` signals (`page/failed-request`, `page/third-party-console-error`) and `perf/scroll-shift`,
+is in [docs/rules.md](docs/rules.md). `layout/redirected` from 1.0 is now `run/not-audited`.
 
 Options: `--orientation landscape|both` turns phones and tablets sideways;
 `--pseudo-locale accented` rewrites every string as `[Šéţţîñĝš ·····]` (~40 % longer,
 accented, bracketed) to expose labels that only fit in English and strings built by
 concatenation; `--pseudo-locale rtl` flips the page to `dir="rtl"` to expose physical
-`left/right` CSS. Screenshots are taken per scroll step (`screenshotsPerRoute`, default 3).
+`left/right` CSS; `--pseudo-locale worst` swaps in worst-case data (very long names, big
+numbers, long words) — see [worst-case data](skills/qa-sweep/references/worst-case-data.md).
+Screenshots are taken per scroll step (`screenshotsPerRoute`, default 3).
 
 ### `states` — dialogs, sheets and menus
 
@@ -296,6 +322,40 @@ deploy — dev servers rarely send these headers.
 | `security/referrer-policy` | `Referrer-Policy` present |
 | `security/cookie-flags` | `Secure` over HTTPS, `HttpOnly` on session-like cookies, `SameSite=None` only with `Secure` |
 | `security/source-map` | Same-origin scripts whose `.map` is publicly downloadable |
+| `security/secret-in-bundle` | A provider-prefixed credential (Stripe, AWS, GitHub, Slack, OpenAI, Anthropic, SendGrid, npm, private key, Supabase `service_role`) in a first-party script or hydration data — reported **redacted** |
+| `security/csp-blocked` / `security/csp-report-only` | The CSP blocked (or would block) something the page asked for while `layout`/`states` measured it |
+| `security/csp-static-nonce` | The CSP nonce is identical in two loads of the page (usually cached HTML) |
+| `security/http-not-redirected` | `http://<host>/` serves the site instead of redirecting to https |
+| `security/error-disclosure` | A 4xx/5xx page shows a debugger or a stack trace (the report names the signature, never the content) |
+| `security/exposed-file` / `security/cors-reflection` | Opt-in probes, see below |
+
+Plus CSP quality notes, supply-chain rules (`compromised-script-host`, `unpinned-cdn-script`,
+`sri-missing`), `insecure-form-action` and `version-disclosure`: [docs/rules.md](docs/rules.md).
+On a local or private host the header rules are downgraded to info (`security/local-headers`)
+because a hosting platform usually adds them in production; `security.expectHeadersLocally:
+true` keeps them.
+
+**Rules of engagement.** The security check is black-box and non-destructive: GET and HEAD
+only, to the app's own origin, with no payloads, no fuzzing, no crafted `Host` or
+`X-Forwarded-*` headers and no parameter tampering. Response bodies are matched against
+signatures and dropped. What each probe sends:
+
+| Probe (`security.probes.*`) | Default | Requests |
+|---|---|---|
+| `staticNonce` | on | When the page's CSP uses a nonce: the document fetched twice more, to compare the nonces. |
+| `httpsRedirect` | on | For an https `baseUrl` on a public host: one `GET http://<host>/` (port 80, without credentials: another origin). |
+| (error pages) | on | One `GET /qa-sweep-404-<random>`: the soft-404 baseline and the error-page scan. |
+| `exposedFiles` | **off** | Sequential GETs with `Range: bytes=0-4095` to `/.git/HEAD`, `/.git/config`, `/.env`, `/.env.local`, `/.env.production`. |
+| `cors` | **off** | Two GETs of the page with an `Origin` header on an unregistrable `.invalid` host. |
+
+Turn the opt-in probes on for a **production** host only after warning whoever owns its WAF
+and alerting: they look like reconnaissance, and a WAF may block the CI runner. Never point
+any probe at a host you are not authorised to test.
+
+**Secrets found during QA.** A credential is printed only redacted (first and last four
+characters and its length) in every output, including other findings that copied it (a
+console error that logged the key). Rotate it first, then remove it from client code; never
+paste the value into a ticket, chat or commit, and refer to it by its redacted fingerprint.
 
 ### `links` — broken links and assets
 
@@ -307,6 +367,8 @@ and `sitemap.xml`, staying on the same origin, up to `links.maxPages` (default 5
 | `links/broken` | A link answers ≥ 400 or does not answer. HEAD first, GET when HEAD is refused, one retry honouring `Retry-After` on 429. |
 | `links/failed-request` | An image, script, stylesheet, font or XHR failed or answered ≥ 400 while loading the page. |
 | `links/mixed-content` | An HTTPS page requested an `http:` resource. |
+| `links/unverifiable` / `links/redirected` / `links/redirect-chain` | *(info)* Another site's bot wall; a same-site link to a permanent redirect or a chain. |
+| `links/crawl-truncated` | The crawl stopped at `links.maxPages` with URLs still queued. |
 
 External links are checked only with `links.external: true`. Put logout, delete and download
 URLs in `links.ignore` (regular expressions) so the crawler never visits them.
@@ -322,7 +384,13 @@ loaded, `visual.mask` selectors painted over) compared with committed baselines 
 |---|---|
 | `visual/new-baseline` | No baseline existed; the screenshot was saved as one (info). |
 | `visual/diff` | More than `maxDiffPixelRatio` (0.1 %) of pixels differ beyond `threshold` (0.1). Writes `-actual.png` and `-diff.png`. |
-| `visual/size-changed` | The page size changed. |
+| `visual/size-changed` | The page size changed (with `visual.stepped`: the number of scroll steps changed). |
+| `visual/blank-capture` | Most of a full-page capture came out blank (scroll-driven scenes): use `visual.stepped`. |
+
+`visual.stepped: true` captures one baseline per viewport-sized scroll step instead of one
+full-page image; each step is captured until two consecutive shots are identical, and a diff
+names the step and its scroll offset. Looping demos and carousels never settle: hide them
+with `visual.mask`.
 
 ```bash
 npx qa-sweep visual              # first run creates qa-baselines/*.png — commit them
@@ -369,7 +437,8 @@ screen-reader-only text), ignoring order, classes and markup. Reports `content/r
 | `qa-sweep redirects [url]` | Status codes and `Location` headers. |
 | `qa-sweep content-diff <baseline> <candidate>` | Visible-text diff between two servers. |
 | `qa-sweep discover [url] [--write routes.json]` | Routes from `sitemap.xml` + crawl. |
-| `qa-sweep login [url] [--route /login] [--storage-state file]` | Sign in by hand once; saves the session. |
+| `qa-sweep login [url] [--route /login] [--storage-state file]` | Sign in by hand once; saves the session. `--until-url <regex>` / `--until-cookie <name>` finish without pressing Enter, `--timeout <ms>` caps the wait, `--scripted` signs in with the `auth.login` steps instead of a person. |
+| `qa-sweep merge <dir…> --out <dir>` | Combines sliced runs (each with its own `--out`) into one report: rows dedupe per screen and coverage is recomputed. |
 | `qa-sweep doctor [url]` | Checks Node, Playwright, both browsers and the server, and prints the fix for each problem. |
 | `qa-sweep browsers [chromium] [webkit] [--with-deps]` | Downloads the browser builds matching qa-sweep's Playwright. |
 | `qa-sweep init [--force]` | Writes a starter `qa-sweep.config.json`. |
@@ -394,7 +463,16 @@ Flags (they override the config file):
 | `--pseudo-locale <mode>` | `accented` or `rtl`. |
 | `--storage-state <file>` | Session file from `qa-sweep login`. |
 | `--no-screenshots` | Measure only — much faster on re-checks. |
+| `--screenshot-format <f>` | `png` or `jpeg` for layout and states screenshots. |
 | `--update` | `visual`: accept current screenshots as baselines. |
+| `--summary` / `--full` | Compact console (totals per rule, worst findings, every NOT audited screen, report paths) or every finding. Summary is the default when stdout is not a terminal (agents, CI); `QA_SWEEP_SUMMARY=1`/`0` forces either. |
+| `--expand` | `layout`: open closed disclosures and audit them in an extra `[expanded]` row. |
+| `--widths <from-to:step>` | `layout`: measure every width in the range, e.g. `320-1600:20`. |
+| `--scroll-stops <list>` | `layout`: scroll positions measured, e.g. `0,0.5,1`. |
+| `--extended-profiles` | Adds Windows scaling, short laptop, tablet and ultrawide profiles (`profileSet: "extended"`). |
+| `--clock <iso>` | Freeze `Date` at this instant in every page (timers keep running). |
+| `--block-third-party` | Abort requests to origins that are not first-party (`network.blockThirdParty`). |
+| `--page-delay <ms>` | Wait before every navigation (rate-limited servers). |
 | `-h, --help` / `-v, --version` | Help and version. |
 
 ## Configuration
@@ -434,7 +512,14 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `onlyNew` | `false` | Exit code considers only new findings. |
 | `workers` | `1` | Parallel pages per engine (1–8). |
 | `orientation` | `portrait` | `portrait`, `landscape` or `both` (touch profiles). |
-| `pseudoLocale` | `null` | `accented` or `rtl` for the layout sweep. |
+| `pseudoLocale` | `null` | `accented`, `rtl` or `worst` for the layout sweep. |
+| `waivers` | `[]` | Accepted findings `{ rule, reason, until?, route?, state?, profile?, engine?, target? }`: they stay in the report but do not fail the run until `until`, then `run/waiver-expired`. Prefer them to `rules: { id: "off" }`. |
+| `consoleOutput` | `full` | `summary` prints the compact console (see `--summary`). |
+| `profileSet` | `default` | `extended` adds Windows scaling, short laptop, tablet, iPad Pro, ultrawide and phone-landscape Chromium profiles. |
+| `expectRevision` | `null` | `{ url, json, equals }`: exit 2 unless the server reports this build (e.g. the commit you meant to test). |
+| `screen` | see below | The wrong-screen guard: `ready` / `readyByRoute` (app-shell selector), `readyTimeoutMs` (5000), `blockedText` (`[{ name, pattern, except? }]`), `minTextChars` (1), `expectStatus`, `allowRedirects`, `maxNotAuditedRatio` (0.5), `pageDelayMs`, `retry: { pattern, waitMs }` (reload once on a rate-limit page). |
+| `console` | `{ ignore: [], thirdParty: "info" }` | Regexes of console errors to ignore; severity of errors from third-party scripts (`off` drops them). |
+| `network` | `{ blockThirdParty: false, allowOrigins: [], block: [] }` | Abort third-party requests, extra first-party origins, URL regexes to abort. Blocked requests are never reported as failed. |
 
 ### Measurement
 
@@ -449,6 +534,11 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `ignoreSelectors` | `.sr-only`, `[data-sr-only]`, `.visually-hidden` | Never measured. |
 | `proseSelectors` | `p`, `li`, `blockquote`, `td` | Containers whose text decides whether an inline link is in running text (a word, not a tap target): the container must hold ≥ 2.5× the link's text, so a lone `li > a` in a nav is still checked. |
 | `localStorage` | `{}` | Keys set before every page load (dismiss cookie banners, onboarding). |
+| `cookies` | `[]` | `{ name, value, path? }` set on the `baseUrl` origin only (never a domain wildcard). |
+| `clock` | `null` | Fixed `Date` (ISO 8601) in every page; only `Date` is frozen. |
+| `seedRandom` | `null` | Seed for a deterministic `Math.random` in every page. |
+| `classicScrollbars` | `true` | Chromium `layout`, `states` and `a11y` use classic, space-taking scrollbars (Windows/Linux desktops) on **every** non-touch Chromium profile, including `macbook-*` ones; `false` gives overlay scrollbars (macOS). A `100vw` overflow reported on a Mac profile is the Windows experience. |
+| `screenshotFormat` | `png` | `png` or `jpeg` for layout and states screenshots. |
 | `stripUpgradeInsecureRequests` | `true` | Remove only that CSP directive from documents so WebKit can load `http://localhost` assets. |
 | `navigationTimeoutMs` | `45000` | Page load timeout. |
 | `networkIdleTimeoutMs` | `5000` | Cap on waiting for network idle (pages that poll never get there). |
@@ -467,8 +557,9 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `perf` | `{ routes: null, runs: 3, throttling: "mobile", budgets: { lcpMs: 2500, cls: 0.1, tbtMs: 200, fcpMs: 1800, pageWeightKb: null } }` |
 | `links` | `{ crawl: true, sitemap: true, maxPages: 50, external: false, ignore: [], concurrency: 4, timeoutMs: 10000 }` |
 | `seo` | `{ routes: null, expectIndexable: true }` |
-| `security` | `{ routes: null }` |
-| `visual` | `{ routes: null, baselineDir: "qa-baselines", threshold: 0.1, maxDiffPixelRatio: 0.001, mask: [], fullPage: true }` |
+| `security` | `{ routes: null, expectHeadersLocally: false, cspViolations: true, secrets: true, maxScriptBytes: 10485760, firstPartyOrigins: [], probes: { httpsRedirect: true, staticNonce: true, exposedFiles: false, cors: false } }` — see [rules of engagement](#security--headers-and-cookies). |
+| `visual` | `{ routes: null, baselineDir: "qa-baselines", threshold: 0.1, maxDiffPixelRatio: 0.001, mask: [], fullPage: true, stepped: false, blankBandRatio: 0.25 }` |
+| `layout` | `{ scrollStops: [0, 0.5, 1], expand: false, widthSweep: null, fixedLayerMaxRatio: 0.35 }` |
 
 `routes: null` inside a section means "use the top-level `routes`" — useful to run `perf` or
 `visual` on a few key pages only.
@@ -512,8 +603,8 @@ With `orientation: "landscape"` touch profiles swap width and height (and get a
 
 ## Signed-in pages
 
-Watch for `layout/redirected`: it means the route bounced (usually to a login) and the screen
-was **not** audited.
+Watch for `run/not-audited` (`redirected to /login`): the route bounced and the screen was
+**not** audited. When most screens bounce, the run exits 2.
 
 **1. Save a real session once** (SSO, 2FA and captchas work — you sign in by hand):
 
@@ -558,8 +649,11 @@ On GitHub Actions (`reporters` includes `github`, the default), findings also be
 **annotations** (worst first) and a **job summary** table.
 
 **Exit codes**: `0` — nothing at or above `failOn`; `1` — findings at or above `failOn`;
-`2` — usage, config or setup problem (invalid config, server not answering, browser missing,
-session file missing). A `2` never means "your app is broken"; it means "nothing was audited".
+`2` — usage, config or setup problem (invalid config, a `.mjs` config that does not load,
+server not answering, browser missing, session file missing, the app's styles did not load,
+`expectRevision` mismatch, or more than `screen.maxNotAuditedRatio` of the screens not
+audited). A `2` never means "your app is broken"; it means "nothing (or too little) was
+audited". `3` — internal error: a qa-sweep bug; rerun with `QA_SWEEP_DEBUG=1` and report it.
 
 ## Severities, rules and baselines
 
@@ -622,7 +716,10 @@ jobs:
 
 The action installs qa-sweep and the matching browsers (cached by Playwright version), runs
 the command, emits annotations and a job summary, and uploads `qa-results/` as the
-`qa-sweep-report` artifact. Outputs: `exit-code`, `report`.
+`qa-sweep-report` artifact. Outputs: `exit-code`, `report`. It installs qa-sweep in an
+isolated prefix, not in your project: a `.mjs`/`.js` config that imports `defineConfig` from
+`"qa-sweep"` needs qa-sweep in the project's `devDependencies` (or use
+`qa-sweep.config.json` with its `$schema`, which needs nothing).
 
 Any other CI:
 
@@ -732,7 +829,7 @@ Also exported: every `run*` command, `mergeConfig`, `validateConfig`, `defineCon
 |---|---|
 | `Executable doesn't exist … Run: npx qa-sweep browsers` | Browsers missing or for another Playwright version: run `npx qa-sweep browsers`. |
 | `Nothing is answering at http://…` (exit 2) | The server is not up, or the port is wrong: start it, then `npx qa-sweep doctor <url>`. |
-| Every route says `layout/redirected` | No session: see [Signed-in pages](#signed-in-pages). |
+| Every route says `run/not-audited: redirected to /login` (exit 2) | No session, or it expired: see [Signed-in pages](#signed-in-pages). |
 | Pages look unstyled in screenshots | Static assets not served by the production server, or a CSP `upgrade-insecure-requests` on http (WebKit; stripped by default). Open one page and check. |
 | Every route reports `covered-by-fixed-bar` | A cookie/onboarding banner: pre-dismiss it with `localStorage`, audit it once as a state. |
 | `states/not-triggered` | The trigger's text/role/selector does not match on that profile (often: a desktop-only button). Use `only`, or a `role` + `name` target. |
