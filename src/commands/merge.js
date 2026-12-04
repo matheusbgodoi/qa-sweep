@@ -7,7 +7,8 @@ import { UsageError } from "../lib/usage-error.js";
 /**
  * `qa-sweep merge <dir…> --out <dir>`: combines the results.json of sliced
  * runs (`--routes … --out out/slice-N`) into one report. Sections merge by
- * name; rows dedupe by rowKey (the later input wins); totals and coverage are
+ * name; rows dedupe by rowKey (the later input wins, with a warning; runs
+ * with different `--label`s never collide); totals and coverage are
  * recomputed; every reporter is written to `out`. Findings keep the marks the
  * slices gave them (new, waived): nothing is re-evaluated.
  *
@@ -48,6 +49,12 @@ export function runMerge({
   const run = createRun(config);
   run.startedAt = earliest(inputs.map((input) => input.results.startedAt));
   run.sections = mergeSections(inputs.map((input) => input.results));
+  const replaced = replacedScreens(inputs.map((input) => input.results));
+  if (replaced.length)
+    log(
+      `! merge: ${replaced.length} screen(s) appear in more than one input; the later input's rows were kept (${replaced[0]}). ` +
+        "One run per role? Give each run a --label so its rows stay apart.",
+    );
 
   mkdirSync(outDir, { recursive: true });
   for (const section of run.sections) writeSectionFiles(outDir, section);
@@ -114,6 +121,21 @@ export function mergeSections(inputs) {
     rows: [...rows.values()],
     ...(resolved.size ? { resolved: [...resolved.values()] } : {}),
   }));
+}
+
+/** Row keys measured by more than one input: merge keeps only the later one. */
+function replacedScreens(inputs) {
+  const seen = new Map();
+  const replaced = new Set();
+  inputs.forEach((results, index) => {
+    for (const section of results.sections)
+      for (const row of section.rows) {
+        const key = `${section.name}|${rowKey(section.command, row)}`;
+        if (seen.has(key) && seen.get(key) !== index) replaced.add(row.heading);
+        seen.set(key, index);
+      }
+  });
+  return [...replaced];
 }
 
 /**

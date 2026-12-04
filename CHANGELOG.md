@@ -30,7 +30,8 @@ All notable changes to this project are documented here. The format follows
 - The **wrong-screen guard** in every check (`screen.*`: ready selectors, blocked text,
   expected statuses, allowed redirects, rate-limit retry), `run/dev-build`, run coverage and
   provenance in `results.json`, `expectRevision`.
-- `qa-sweep merge` for sliced runs; `--summary`/`--full` console output; waivers with a
+- `qa-sweep merge` for sliced runs (warns when a screen appears in two inputs; `--label`
+  keeps one run per role apart); `--summary`/`--full` console output; waivers with a
   reason and an expiry; `--clock`, `seedRandom`, `cookies`, `network.block` /
   `--block-third-party`, `--page-delay`, `--extended-profiles`, `--screenshot-format`,
   unattended `login --scripted / --until-url / --until-cookie`.

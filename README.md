@@ -441,7 +441,7 @@ screen-reader-only text), ignoring order, classes and markup. Reports `content/r
 | `qa-sweep content-diff <baseline> <candidate>` | Visible-text diff between two servers. |
 | `qa-sweep discover [url] [--write routes.json]` | Routes from `sitemap.xml` + crawl. |
 | `qa-sweep login [url] [--route /login] [--storage-state file]` | Sign in by hand once; saves the session. `--until-url <regex>` / `--until-cookie <name>` finish without pressing Enter, `--timeout <ms>` caps the wait, `--scripted` signs in with the `auth.login` steps instead of a person. |
-| `qa-sweep merge <dir…> --out <dir>` | Combines sliced runs (each with its own `--out`) into one report: rows dedupe per screen and coverage is recomputed. |
+| `qa-sweep merge <dir…> --out <dir>` | Combines sliced runs (each with its own `--out`) into one report: rows dedupe per screen (the later input wins, with a warning; runs with different `--label`s stay apart) and coverage is recomputed. |
 | `qa-sweep doctor [url]` | Checks Node, Playwright, both browsers and the server, and prints the fix for each problem. |
 | `qa-sweep browsers [chromium] [webkit] [--with-deps]` | Downloads the browser builds matching qa-sweep's Playwright. |
 | `qa-sweep init [--force]` | Writes a starter `qa-sweep.config.json`. |
@@ -476,6 +476,7 @@ Flags (they override the config file):
 | `--clock <iso>` | Freeze `Date` at this instant in every page (timers keep running). |
 | `--block-third-party` | Abort requests to origins that are not first-party (`network.blockThirdParty`). |
 | `--page-delay <ms>` | Wait before every navigation (rate-limited servers). |
+| `--label <name>` | Name the run (e.g. the role it signed in as): every row is prefixed `[name]` and `merge` keeps runs with different labels apart (`label`). |
 | `-h, --help` / `-v, --version` | Help and version. |
 
 ## Configuration

@@ -374,6 +374,12 @@
       "minLength": 1,
       "default": "qa-results"
     },
+    "label": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._-]{1,40}$",
+      "default": null,
+      "description": "Names this run (e.g. the role it signed in as): every row gets it, so `qa-sweep merge` keeps one run per role apart (CLI --label)."
+    },
     "checks": {
       "type": "array",
       "uniqueItems": true,

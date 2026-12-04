@@ -57,7 +57,8 @@ export function recordSection(run, section, log = console.log) {
   const baseline = baselineFor(run);
   const today = run.today ?? todayIso();
   const normalize = (target) => normalizeTarget(target, config.baseUrl);
-  const rows = section.rows.map(redactSecretsDeep).map((row) => {
+  const rows = section.rows.map(redactSecretsDeep).map((measured) => {
+    const row = withLabel(measured, config.label);
     const overridden = applyRuleOverrides(row.findings, config.rules, { today }).map((f) =>
       baseline ? { ...f, isNew: !baseline.prints.has(fingerprint(section.command, row, f, config.baseUrl)) } : f,
     );
@@ -88,6 +89,12 @@ export function recordSection(run, section, log = console.log) {
   writeFileSync(join(config.outDir, `${section.name}.json`), JSON.stringify(rows, null, 2));
   writeFileSync(join(config.outDir, `${section.name}.md`), renderSectionMarkdown(section.title, summary, failing));
   return { total: rows.length, failing: failing.length, exitCode: exitCodeFor(rows, config) };
+}
+
+/** A labelled run (e.g. one run per role) marks every row, so merged reports keep the runs apart. */
+function withLabel(row, label) {
+  if (!label) return row;
+  return { ...row, label, heading: `[${label}] ${row.heading}` };
 }
 
 /**
@@ -354,7 +361,7 @@ export function fingerprint(command, row, f, baseUrl = "") {
   return [rowKey(command, row), f.rule, normalizeTarget(f.target, baseUrl)].join("|");
 }
 
-/** Identity of the screen a row measured (command, route, state, variant, profile, engine). */
+/** Identity of the screen a row measured (command, route, state, variant, profile, engine, and the run label). */
 export function rowKey(command, row) {
   return [
     command,
@@ -363,6 +370,7 @@ export function rowKey(command, row) {
     row.variant ?? "",
     row.profile ?? "",
     row.engine ?? "",
+    ...(row.label ? [row.label] : []),
   ].join("|");
 }
 

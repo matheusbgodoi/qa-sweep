@@ -27,9 +27,9 @@ const row = (route, findings = [], extra = {}) => ({
 });
 
 /** Writes one sliced run (routes given) the way `qa-sweep layout --routes … --out dir` would. */
-function slice(rows, routes) {
+function slice(rows, routes, extra = {}) {
   const dir = mkdtempSync(join(tmpdir(), "qa-sweep-slice-"));
-  const config = { ...mergeConfig({ baseUrl: BASE, routes, reporters: ["html"] }), outDir: dir };
+  const config = { ...mergeConfig({ baseUrl: BASE, routes, reporters: ["html"], ...extra }), outDir: dir };
   config[CLI_SCOPE] = { routesFromCli: true, configuredRoutes: ROUTES, checksFromCli: false, warnings: [] };
   const run = createRun(config);
   recordSection(run, { command: "layout", name: "layout-chromium", title: "Layout (chromium)", rows }, silent);
@@ -78,6 +78,30 @@ describe("qa-sweep merge", () => {
     const merged = JSON.parse(readFileSync(join(out, "results.json"), "utf8"));
     assert.equal(merged.coverage.partial, true);
     assert.match(merged.coverage.reasons.join(), /routes: 1 of 4/);
+  });
+
+  it("keeps one run per role apart when each has a label, and warns when an unlabelled screen is replaced", async () => {
+    const admin = slice([row("/a", [finding("layout/overflow", "admin card", { target: "div.admin" })])], ["/a"], {
+      label: "admin",
+    });
+    const customer = slice([row("/a")], ["/a"], { label: "customer" });
+    const out = join(mkdtempSync(join(tmpdir(), "qa-sweep-merged-")), "roles");
+    const output = capture();
+    await main(["merge", admin, customer, "--out", out], { ...output, env: {} });
+    const merged = JSON.parse(readFileSync(join(out, "results.json"), "utf8"));
+    const rows = merged.sections[0].rows;
+    assert.deepEqual(rows.map((r) => r.label).sort(), ["admin", "customer"], "both roles kept");
+    assert.ok(rows.find((r) => r.label === "admin").heading.startsWith("[admin] "));
+    assert.equal(merged.totals.error, 1, "the admin finding survives the merge");
+    assert.doesNotMatch(output.text(), /appear in more than one input/);
+
+    const unlabelled = capture();
+    const again = join(mkdtempSync(join(tmpdir(), "qa-sweep-merged-")), "same");
+    await main(["merge", slice([row("/a")], ["/a"]), slice([row("/a")], ["/a"]), "--out", again], {
+      ...unlabelled,
+      env: {},
+    });
+    assert.match(unlabelled.text(), /1 screen\(s\) appear in more than one input.*--label/);
   });
 
   it("is a usage error (exit 2) without --out, with --out on an input, or on a folder without results.json", async () => {

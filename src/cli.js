@@ -87,6 +87,7 @@ Options
       --clock <iso>           freeze Date at this instant (e.g. 2026-01-15T10:00:00Z)
       --block-third-party     abort requests to origins that are not first-party
       --page-delay <ms>       wait before every navigation (rate-limited servers)
+      --label <name>          name this run (e.g. a role): rows stay apart in qa-sweep merge
   -h, --help                  show this help
   -v, --version               show the version
 
@@ -120,6 +121,7 @@ const OPTIONS = {
   clock: { type: "string" },
   "block-third-party": { type: "boolean" },
   "page-delay": { type: "string" },
+  label: { type: "string" },
   "until-url": { type: "string" },
   "until-cookie": { type: "string" },
   timeout: { type: "string" },
@@ -392,6 +394,7 @@ export async function buildConfig(values, url, cwd, env = process.env) {
   if (values.clock) config.clock = values.clock;
   if (values["block-third-party"]) config.network.blockThirdParty = true;
   if (values["page-delay"]) config.screen.pageDelayMs = Number(values["page-delay"]);
+  if (values.label) config.label = values.label;
   validateConfig(config);
   if (config.onlyNew && !config.baseline) throw new ConfigError("--only-new needs --baseline <results.json>.");
   if (config.baseline) loadBaseline(config.baseline);

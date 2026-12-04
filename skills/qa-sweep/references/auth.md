@@ -19,8 +19,15 @@ or in the config: `"auth": { "storageState": ".auth/qa-sweep.json" }`.
 - The file holds live session cookies and localStorage. **Git-ignore `.auth/`**, never
   attach it to a report, delete it when the QA task ends.
 - Sessions expire. When routes start redirecting to the login again, run `login` again.
-- One file per role (`.auth/admin.json`, `.auth/customer.json`) with one config per role:
-  many apps redirect each role away from the other's screens.
+- One file per role (`.auth/admin.json`, `.auth/customer.json`) with one run per role:
+  many apps redirect each role away from the other's screens. Give each run a label so a
+  merged report keeps both (without it, the later run replaces the earlier one's rows):
+
+  ```bash
+  npx qa-sweep all --storage-state .auth/admin.json --label admin --out qa-results/admin
+  npx qa-sweep all --storage-state .auth/customer.json --label customer --out qa-results/customer
+  npx qa-sweep merge qa-results/admin qa-results/customer --out qa-results/roles
+  ```
 - **sessionStorage is not saved** (Playwright's storageState covers cookies and
   localStorage only). Apps that keep the token in sessionStorage need a mock backend or a
   test-only login route.
