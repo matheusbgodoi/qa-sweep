@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import Ajv from "ajv";
 import { DEPRECATED_RULES, isRunRule, RULES, severityRank } from "./rules.js";
+import { isUnknownWorstToken, WORST_TOKENS } from "./worst-case-data.js";
 
 const require = createRequire(import.meta.url);
 const SCHEMA = require("../../schema/qa-sweep.schema.json");
@@ -115,8 +116,22 @@ function applyDefaults(config) {
   const sweep = config.layout.widthSweep;
   if (sweep && sweep.to < sweep.from)
     throw new ConfigError("Invalid config:\n  - layout.widthSweep: to must be >= from");
+  assertWorstTokensKnown(config);
   validateRuleKeys(config);
   return config;
+}
+
+function assertWorstTokensKnown(config) {
+  const scenarios = [
+    ...config.states.map((s) => [`states "${s.name}"`, s.steps]),
+    ["auth.login", config.auth.login?.steps ?? []],
+  ];
+  for (const [where, steps] of scenarios)
+    for (const step of steps)
+      if ("fill" in step && isUnknownWorstToken(step.value))
+        throw new ConfigError(
+          `Invalid config:\n  - ${where}: unknown fill token ${step.value}; use @worst:${Object.keys(WORST_TOKENS).join(", @worst:")}`,
+        );
 }
 
 function assertBaseUrlHasNoCredentials(baseUrl) {
