@@ -134,7 +134,7 @@ describe("signal registry", () => {
     const config = mergeConfig({});
     assert.deepEqual(
       PAGE_SIGNALS.filter((s) => s.enabled(config)).map((s) => s.name),
-      ["console", "failed-requests"],
+      ["console", "failed-requests", "raw-values"],
     );
   });
 });

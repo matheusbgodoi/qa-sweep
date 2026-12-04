@@ -21,8 +21,6 @@ const KNOWN_UNTESTED = Object.freeze([
   "states/page-horizontal-scroll",
   "states/tap-target",
   "states/keyboard-hides-action",
-  "content/removed",
-  "content/added",
   "a11y/focus-obscured",
   "a11y/keyboard-trap",
   "a11y/axe-failed",
@@ -32,7 +30,6 @@ const KNOWN_UNTESTED = Object.freeze([
   "seo/sitemap",
   "security/cookie-flags",
   "security/source-map",
-  "visual/size-changed",
 ]);
 
 const TEST_DIR = fileURLToPath(new URL("..", import.meta.url));

@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Order</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;padding:16px}</style></head>
+<body><main><h1>Order</h1><p>Everything looks right until the details load.</p>
+<div id="details"></div>
+<button type="button" id="load">Load details</button>
+<script>
+  document.getElementById("load").addEventListener("click", () => {
+    const owner = {};
+    document.getElementById("details").innerHTML =
+      `<p class="total">Total: ${Number("1,5")}</p><p class="owner">Owner: ${owner}</p>`;
+  });
+</script></main></body></html>

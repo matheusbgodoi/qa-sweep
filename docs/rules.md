@@ -65,6 +65,8 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 |---|---|---|
 | `content/removed` | error | Visible text present on the baseline is missing on the candidate. |
 | `content/added` | warning | Visible text appears on the candidate that the baseline does not have. |
+| `content/scroll-capped` | info | Infinite or very long page: content-diff stopped scrolling after `maxScrollSteps` viewports or 15 s, so content that only mounts further down was not compared. |
+| `content/raw-value` | warning | Visible text shows a raw or broken value: `undefined`, `NaN`, `[object Object]`, `Invalid Date`, Mustache or JS template leftovers (`{{x}}`, `%s`), float noise (0.30000000000000004), double-escaped entities (`&amp;`), raw markdown (`**x**`), U+FFFD, mojibake (`Ã©`, `â€™`) or an untranslated i18n key (`checkout.button.label`). Code, pre, kbd, samp, editable fields and SVG are not scanned; turn the rule off for documentation sites. |
 
 ## a11y
 
@@ -132,8 +134,9 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | Rule | Default | What it means |
 |---|---|---|
 | `visual/diff` | error | The screenshot differs from the approved baseline beyond the threshold. |
-| `visual/size-changed` | error | The screenshot dimensions differ from the baseline (page height changed). |
+| `visual/size-changed` | error | The screenshot dimensions differ from the baseline (page height changed), or, with `visual.stepped`, the page now takes a different number of scroll steps. |
 | `visual/new-baseline` | info | No baseline existed; the current screenshot was saved as one. |
+| `visual/blank-capture` | warning | A large share of the full-page capture is long uniform-colour bands where the page has text or media laid out: scroll-driven scenes (sticky sections, scroll-linked reveals) render blank in a full-page screenshot, so the comparison approves nothing there. Use `visual.stepped: true` (one screenshot per scroll step); tune `visual.blankBandRatio`. |
 
 ## Deprecated ids
 

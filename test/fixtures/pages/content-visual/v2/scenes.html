@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scenes</title><style>body{margin:0;font:20px/1.5 system-ui,sans-serif;background:#fff}
+header,footer{padding:24px;background:#234;color:#fff}
+.scene{height:1600px;position:relative}
+.panel{position:sticky;top:0;height:100vh;display:flex;align-items:center;justify-content:center}
+.panel>div{visibility:hidden;padding:40px;background:#e63946;color:#fff;font-size:40px}
+.scene.active .panel>div{visibility:visible}</style></head><body><header>Scroll story</header><section class="scene" style="height:800px"><div class="panel" style="height:auto;position:static;padding:40px"><div style="visibility:visible">Intro</div></div></section><section class="scene"><div class="panel"><div>Scene one</div></div></section><section class="scene"><div class="panel"><div>Scene two</div></div></section><section class="scene"><div class="panel"><div>Scene three</div></div></section><section class="scene"><div class="panel"><div>Scene four</div></div></section><footer>The end</footer><script>
+  // Scroll-driven scenes: a panel shows only while its scene is pinned in the viewport.
+  const update = () => {
+    for (const scene of document.querySelectorAll(".scene")) {
+      const box = scene.getBoundingClientRect();
+      scene.classList.toggle("active", box.top <= 1 && box.bottom >= innerHeight - 1);
+    }
+  };
+  addEventListener("scroll", update);
+  update();
+</script></body></html>

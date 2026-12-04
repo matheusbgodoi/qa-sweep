@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Feed</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif}.post{height:300px;border-bottom:1px solid #ccc;padding:16px}</style></head>
+<body><h1>Feed</h1><div id="feed"></div>
+<script>
+  // An endless feed: every time the reader nears the bottom, ten more posts arrive.
+  let n = 0;
+  const more = () => {
+    for (let i = 0; i < 10; i++) {
+      const post = document.createElement("div");
+      post.className = "post";
+      post.textContent = "Post number " + ++n;
+      document.getElementById("feed").append(post);
+    }
+  };
+  more();
+  addEventListener("scroll", () => {
+    if (scrollY + innerHeight > document.documentElement.scrollHeight - 800) more();
+  });
+</script></body></html>

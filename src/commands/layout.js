@@ -17,7 +17,7 @@ import { resolveProfiles } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { openScreen } from "../lib/screen.js";
 import { measureLayout } from "../probes/layout-probe.js";
-import { applyPseudoLocale } from "../probes/pseudo-locale.js";
+import { applyTextVariant } from "../probes/pseudo-locale.js";
 import { attachSignals } from "../signals/index.js";
 
 /**
@@ -128,7 +128,7 @@ async function sweepOne({ browser, engine, route, profile, firstProfile, config 
   try {
     result.screen = await openScreen(page, { route, config });
     if (!result.screen.audited) return result;
-    if (config.pseudoLocale) await page.evaluate(applyPseudoLocale, config.pseudoLocale);
+    if (config.pseudoLocale) await applyTextVariant(page, config.pseudoLocale);
 
     const shotDir = join(config.outDir, "screenshots", routeSlug(route));
     if (config.screenshots) mkdirSync(shotDir, { recursive: true });
@@ -138,7 +138,7 @@ async function sweepOne({ browser, engine, route, profile, firstProfile, config 
       screenshots: config.screenshots ? config.screenshotsPerRoute : 0,
       pathFor: (step) => join(shotDir, `${prefix}-${String(step).padStart(2, "0")}.png`),
       // Lazy sections mount while scrolling; rewrite their text too.
-      afterStep: config.pseudoLocale ? () => page.evaluate(applyPseudoLocale, config.pseudoLocale) : undefined,
+      afterStep: config.pseudoLocale ? () => applyTextVariant(page, config.pseudoLocale) : undefined,
     });
     result.measurement = await page.evaluate(measureLayout, probeOptions);
 
