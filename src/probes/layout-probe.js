@@ -75,6 +75,55 @@ export function measureLayout(options) {
     return false;
   };
 
+  const SLIDE_SELECTOR =
+    "[aria-roledescription='slide'], .swiper-slide, .slick-slide, .splide__slide, .glide__slide, .keen-slider__slide, .embla__slide";
+  const CAROUSEL_VIEWPORT_SELECTOR =
+    "[aria-roledescription='carousel'], .swiper, .slick-list, .splide__track, .glide__track, .flickity-viewport, .keen-slider, .embla__viewport";
+
+  /**
+   * A carousel showing a slice of the next slide on purpose (slidesPerView
+   * 1.2): carousel library or ARIA markup, or equal slides in a track moved
+   * with a transform (how carousels slide) while one slide is fully shown.
+   */
+  const isCarouselPeek = (el, clipper, clipRect) => {
+    if (el.matches(SLIDE_SELECTOR) || clipper.matches(CAROUSEL_VIEWPORT_SELECTOR)) return true;
+    const track = el.parentElement;
+    if (!track || track === clipper || getComputedStyle(track).transform === "none") return false;
+    const width = el.getBoundingClientRect().width;
+    const slides = [...track.children].map((child) => child.getBoundingClientRect()).filter((r) => r.width > 0);
+    return (
+      slides.length >= 2 &&
+      width >= clipRect.width * 0.25 &&
+      slides.every((r) => Math.abs(r.width - width) <= 2) &&
+      slides.some((r) => r.left >= clipRect.left - 1 && r.right <= clipRect.right + 1)
+    );
+  };
+
+  const CUT_CONTENT_SELECTOR = "a[href], button, input, select, textarea, img, video, canvas, svg";
+  const MAX_TEXT_NODES = 300;
+
+  /**
+   * True when a line of text, a control or a picture inside el reaches past
+   * the clipper's side edges: what is cut, not the box. A wide decorative
+   * panel whose copy sits inside the window loses nothing.
+   */
+  const cutsContent = (el, clipRect) => {
+    const past = (r) => r.width > 0 && r.height > 0 && (r.left < clipRect.left - 1 || r.right > clipRect.right + 1);
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let seen = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      if (++seen > MAX_TEXT_NODES) return true; // too much to read: judge it as cut
+      range.selectNodeContents(node);
+      if ([...range.getClientRects()].some(past)) return true;
+    }
+    const pieces = [el, ...el.querySelectorAll(CUT_CONTENT_SELECTOR)].filter((node) =>
+      node.matches(CUT_CONTENT_SELECTOR),
+    );
+    return pieces.some((node) => past(node.getBoundingClientRect()));
+  };
+
   /** The viewport clips sideways when the propagated overflow-x (html, else body) is hidden/clip. */
   const viewportOverflowX = () => {
     const own = getComputedStyle(root).overflowX;
@@ -116,13 +165,14 @@ export function measureLayout(options) {
     // item is the affordance that there is more, and it is reachable.
     const clipperStyle = getComputedStyle(clipper);
     if (/auto|scroll/.test(clipperStyle.overflowX) && clipper.scrollWidth > clipper.clientWidth + 1) continue;
-    if (isMovingTrack(el, clipper)) continue;
+    if (isMovingTrack(el, clipper) || isCarouselPeek(el, clipper, clipRect) || !cutsContent(el, clipRect)) continue;
+    const stage = layout.stickyStageOf(clipper);
     clippedByParent.push({
       target: label(el),
       excess,
       parent: label(clipper),
-      // Inside a pinned scroll scene the clip may be the scene itself: the caller re-checks after a nudge.
-      ...(layout.stickyStageOf(clipper) ? { staged: { id: dom.identity(el), left: Math.round(rect.left) } } : {}),
+      // Inside a sticky scroll scene the clip may be the scene itself: the caller scrolls through its runway.
+      ...(stage ? { staged: { id: dom.identity(el), stage: dom.identity(stage), left: Math.round(rect.left) } } : {}),
     });
   }
 
@@ -253,7 +303,10 @@ export function measureLayout(options) {
   }
 
   const byExcess = (a, b) => b.excess - a.excess;
-  /* ── tiny text: visible text in this viewport below minTextFontPx (decorative aria-hidden and SVG text excluded) ─ */
+  /*
+   * ── tiny text: visible text anywhere on the page below minTextFontPx (not only in this viewport:
+   *    a disclaimer between the scroll stops counts); decorative aria-hidden and SVG text excluded ─
+   */
   const tinyText = [];
   const judged = new Set();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -265,7 +318,7 @@ export function measureLayout(options) {
     const px = Number.parseFloat(getComputedStyle(el).fontSize);
     if (!px || px >= minTextFontPx) continue;
     const rect = el.getBoundingClientRect();
-    if (rect.bottom <= 0 || rect.top >= vh || isOutsideX(rect) || rect.width < 1 || rect.height < 1) continue;
+    if (isOutsideX(rect) || rect.width < 1 || rect.height < 1) continue;
     if (isScreenReaderOnly(el) || dom.isInvisible(el)) continue;
     tinyText.push({ target: label(el), px: Math.round(px * 10) / 10, min: minTextFontPx });
   }

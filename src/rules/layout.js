@@ -14,7 +14,7 @@ export const LAYOUT_RULES = Object.freeze({
   },
   "layout/clipped-by-parent": {
     severity: "warning",
-    help: "Content is half-cut by a parent with overflow hidden/clip that does not scroll (marquees and animated tracks excluded).",
+    help: "Content (text, a control or a picture) is half-cut by a parent with overflow hidden/clip that does not scroll. Marquees, animated tracks, carousels that show part of the next slide, scroll-driven sticky scenes and wide decorative boxes whose content is fully shown are excluded.",
   },
   "layout/tap-target": {
     severity: "warning",
@@ -30,7 +30,7 @@ export const LAYOUT_RULES = Object.freeze({
   },
   "layout/tiny-text": {
     severity: "info",
-    help: "Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Decorative `aria-hidden` mockups and SVG text are not judged.",
+    help: "Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Judged over the whole page, not only at the scroll stops. Decorative `aria-hidden` mockups and SVG text are not judged.",
   },
   "layout/covered-by-fixed-bar": {
     severity: "error",

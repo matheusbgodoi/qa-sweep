@@ -86,6 +86,13 @@ describe("layout: false positives stay clean in Chromium and WebKit", () => {
     }
   });
 
+  it("does not report a pinned horizontal gallery, a wide decorative panel or a peek carousel as clipped (D74)", async () => {
+    const routes = ["/layout/hscroll-gallery", "/layout/wide-panel", "/layout/peek-carousel"];
+    const rows = await sweep(routes, { engines: ["chromium", "webkit"] });
+    assert.equal(rows.length, routes.length * 4);
+    for (const row of rows) assert.deepEqual(findingsOf(row, "layout/clipped-by-parent"), [], describeRow(row));
+  });
+
   it("does not report invisible reveal animations; the desktop viewport with overflow-x hidden does not scroll", async () => {
     const rows = await sweep(["/layout/aos-hidden"], { engines: ["chromium", "webkit"] });
     for (const row of rows) {
@@ -115,6 +122,15 @@ describe("layout: planted defects", () => {
     assert.match(tiny[0].message, /text below 12px: p\.note «Illustrative example.*» 9px/);
     const desktop = rowFor(rows, { route: "/layout/tiny-text", profile: LAPTOP.name });
     assert.ok(!desktop.findings.some((f) => f.rule === "layout/tiny-text"), describeRow(desktop));
+  });
+
+  it("reports tiny text anywhere on a long page, not only in the scroll-stop viewports (D82)", async () => {
+    const rows = await sweep(["/layout/tiny-between-stops"], { engines: ["chromium", "webkit"] });
+    for (const row of rows.filter((r) => [PHONE.name, WEBKIT_PHONE].includes(r.profile))) {
+      const tiny = findingsOf(row, "layout/tiny-text");
+      assert.equal(tiny.length, 1, describeRow(row));
+      assert.match(tiny[0].message, /^text below 12px: p\.disclaimer «Illustrative example.*» 9px$/);
+    }
   });
 
   it("reports a card half-cut by its parent (layout/clipped-by-parent)", async () => {

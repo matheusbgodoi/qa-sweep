@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinned horizontal gallery</title>
+<!-- A GSAP-style pinned gallery: card 2 peeks at progress 0 and the track ends partly off at progress 1. -->
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main > h1, main > p { margin: 16px; }
+  .runway { height: 300vh; position: relative; }
+  .stage { position: sticky; top: 0; height: 100vh; overflow: hidden; background: #222; }
+  .track { display: flex; gap: 16px; padding: 16px; height: 100%; box-sizing: border-box; will-change: transform; }
+  .card { flex: 0 0 60vw; background: #eee; padding: 24px; box-sizing: border-box; }
+  footer { height: 50vh; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Intro</h1>
+  <p>Scroll down to see our work.</p>
+  <div style="height: 120vh"><p style="margin:16px">Lots of intro content here.</p></div>
+  <section class="runway"><div class="stage"><div class="track" id="t">
+    <article class="card"><h2>Project one</h2><p>A short description of the first project.</p></article>
+    <article class="card"><h2>Project two</h2><p>A short description of the second project.</p></article>
+    <article class="card"><h2>Project three</h2><p>A short description of the third project.</p></article>
+  </div></div></section>
+  <footer>End of the page.</footer>
+</main>
+<script>
+  const runway = document.querySelector(".runway");
+  const track = document.getElementById("t");
+  const update = () => {
+    const box = runway.getBoundingClientRect();
+    const progress = Math.min(1, Math.max(0, -box.top / (box.height - innerHeight)));
+    track.style.transform = `translateX(${-progress * (track.scrollWidth - innerWidth)}px)`;
+  };
+  addEventListener("scroll", update, { passive: true });
+  update();
+</script>
+</body></html>

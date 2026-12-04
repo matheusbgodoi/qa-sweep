@@ -50,7 +50,8 @@ All notable changes to this project are documented here. The format follows
   CORS probes. See the README's rules of engagement.
 - Visual: `visual.stepped` (settled captures, diffs name the step), blank-capture warning;
   a diff made only of edges moved by about 1 px says so instead of suggesting a mask.
-- `layout/tiny-text` (info): visible text below `minTextFontPx` (12 px) on touch profiles.
+- `layout/tiny-text` (info): visible text below `minTextFontPx` (12 px) on touch profiles,
+  anywhere on the page (not only in the scroll-stop viewports).
 - Docs: `references/release.md` (preview vs production, `expectRevision`, rollback
   triggers, post-deploy smoke, moving the `v1` tag), `examples/mock-api.mjs` (synthetic
   data only), scripted login in the README and `auth.md`, report-template sections
@@ -80,8 +81,11 @@ All notable changes to this project are documented here. The format follows
   layout, and measures nothing when the steps opened no layer.
 - `perf/shift-moved-control` ignores shift windows worth almost nothing (an animated
   header, a font reflow) and moves before first contentful paint.
-- No false positives from: scroll-driven sticky scenes (`clipped-by-parent`,
-  `fixed-layers-too-tall`), web-component apps (shadow DOM text), SPAs writing state into the
+- No false positives from: scroll-driven sticky scenes, including pinned horizontal galleries
+  judged from stops where the scene is not pinned (`clipped-by-parent`,
+  `fixed-layers-too-tall`), wide decorative panels whose content is fully shown and carousels
+  that show part of the next slide (`clipped-by-parent` judges the cut text, controls and
+  pictures, not the box), web-component apps (shadow DOM text), SPAs writing state into the
   query string, requests qa-sweep blocked itself, date/time inputs, video controls and
   closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
   under a fixed header, scaled hero images, labels split on purpose, a CSP violation

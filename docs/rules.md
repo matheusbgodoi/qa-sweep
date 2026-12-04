@@ -34,11 +34,11 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `layout/horizontal-scroll` | error | The document is wider than the viewport, so the page scrolls sideways. |
 | `layout/content-cut-off` | warning | Visible content is wider than the viewport, and overflow-x hidden on html/body cuts it off on a desktop (it cannot scroll to it). |
 | `layout/overflow` | error | An element extends past the viewport edge (only the outermost culprit is reported). |
-| `layout/clipped-by-parent` | warning | Content is half-cut by a parent with overflow hidden/clip that does not scroll (marquees and animated tracks excluded). |
+| `layout/clipped-by-parent` | warning | Content (text, a control or a picture) is half-cut by a parent with overflow hidden/clip that does not scroll. Marquees, animated tracks, carousels that show part of the next slide, scroll-driven sticky scenes and wide decorative boxes whose content is fully shown are excluded. |
 | `layout/tap-target` | warning | A control on a touch profile is smaller than 24 px (WCAG 2.5.8, `minTapTargetAA`) and too close to another target for the spacing exception. |
 | `layout/tap-target-advisory` | info | A control on a touch profile passes WCAG 2.5.8 but is smaller than the advisory size (`minTapTarget`, 44 px: Apple HIG / WCAG 2.5.5 AAA). |
 | `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
-| `layout/tiny-text` | info | Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Decorative `aria-hidden` mockups and SVG text are not judged. |
+| `layout/tiny-text` | info | Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Judged over the whole page, not only at the scroll stops. Decorative `aria-hidden` mockups and SVG text are not judged. |
 | `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
 | `layout/obscured-control` | error | A hit-test at the centre of a control lands on a fixed, sticky or positioned layer (banner, floating button, badge) that scrolling cannot move away. |
 | `layout/invisible-cover` | info | The hit-test at the centre of a control lands on an element nobody sees (opacity 0 on it or an ancestor, e.g. a faded-out menu or language select). It does not hide the control, but a tap there reaches the invisible element: check that it has pointer-events: none or is removed when hidden. |

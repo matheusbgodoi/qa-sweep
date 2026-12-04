@@ -259,43 +259,64 @@ async function measureHere(page, options) {
   return { ...layout, ...hits, ...text, layers };
 }
 
-/** How far a pinned scroll scene is scrolled to see whether a clip moves with the scroll. */
+/** How far the page is scrolled from where it stands to see whether a staged clip moves with the scroll. */
 const SCENE_NUDGE_PX = 40;
+/** Where in a sticky scene's runway (fractions of the pinned span) a staged clip is looked at again. */
+const RUNWAY_SAMPLES = [0.2, 0.4, 0.6, 0.8];
 
 /**
- * Drops clips inside a pinned sticky scene that move sideways when the page
- * scrolls a little: a panel wiped in or out by scroll is the scene, clipped
- * on purpose until the reader scrolls on. The scroll position is restored.
+ * Drops clips inside a sticky scroll scene that move sideways while the page
+ * scrolls: a panel wiped in, a horizontal gallery driven by the scroll. The
+ * scene is pinned only while its runway spans the viewport, so the clip is
+ * also looked at inside the runway, wherever the stop left the scene (still
+ * below the viewport, or scrolled past). The scroll position is restored.
  */
 async function withoutScrollLinkedClips(page, layout) {
   const staged = layout.clippedByParent.filter((c) => c.staged);
   if (staged.length === 0) return layout;
-  const ids = staged.map((c) => c.staged.id);
-  const lefts = await page.evaluate(
-    async ({ ids, nudge }) => {
-      const dom = window.__qaSweepDom;
-      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const start = window.scrollY;
-      window.scrollTo(0, start + nudge);
-      await frame();
-      await new Promise((done) => setTimeout(done, 100));
-      const byId = new Map(
-        [...document.querySelectorAll("body *")]
-          .filter((el) => ids.includes(dom.identity(el)))
-          .map((el) => [dom.identity(el), Math.round(el.getBoundingClientRect().left)]),
-      );
-      window.scrollTo(0, start);
-      await frame();
-      await new Promise((done) => setTimeout(done, 100));
-      return ids.map((id) => byId.get(id) ?? null);
-    },
-    { ids, nudge: SCENE_NUDGE_PX },
-  );
-  const moved = new Set(staged.filter((c, i) => lefts[i] !== null && Math.abs(lefts[i] - c.staged.left) > 2));
+  const lefts = await page.evaluate(sampleStagedLefts, {
+    clips: staged.map((c) => c.staged),
+    nudge: SCENE_NUDGE_PX,
+    samples: RUNWAY_SAMPLES,
+  });
+  const moved = new Set(staged.filter((c, i) => lefts[i].some((left) => Math.abs(left - c.staged.left) > 2)));
   const clippedByParent = layout.clippedByParent
     .filter((c) => !moved.has(c))
     .map(({ staged: _staged, ...clip }) => clip);
   return { ...layout, clippedByParent };
+}
+
+/**
+ * Runs in the page: each staged element's left edge after a small nudge and
+ * at points inside its scene's pinned runway (unknown elements give []).
+ */
+async function sampleStagedLefts({ clips, nudge, samples }) {
+  const dom = window.__qaSweepDom;
+  const settle = async () => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await new Promise((done) => setTimeout(done, 100));
+  };
+  const byIdentity = new Map([...document.querySelectorAll("body *")].map((el) => [dom.identity(el), el]));
+  const start = window.scrollY;
+  const positions = new Set([start + nudge]);
+  for (const stage of new Set(clips.map((clip) => byIdentity.get(clip.stage)).filter(Boolean))) {
+    const runway = stage.parentElement.getBoundingClientRect();
+    const pinnedAt = runway.top + window.scrollY - (Number.parseFloat(getComputedStyle(stage).top) || 0);
+    const span = Math.max(0, runway.height - stage.getBoundingClientRect().height);
+    for (const fraction of samples) positions.add(Math.round(pinnedAt + span * fraction));
+  }
+  const lefts = clips.map(() => []);
+  for (const position of positions) {
+    window.scrollTo(0, position);
+    await settle();
+    clips.forEach((clip, i) => {
+      const el = byIdentity.get(clip.id);
+      if (el) lefts[i].push(Math.round(el.getBoundingClientRect().left));
+    });
+  }
+  window.scrollTo(0, start);
+  await settle();
+  return lefts;
 }
 
 function probeOptions(config) {
