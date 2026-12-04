@@ -492,7 +492,6 @@ const escapeMarkdown = (text) => String(text).replace(/([<>|])/g, "\\$1");
 /* ── JUnit ─────────────────────────────────────────────────────────────── */
 
 /** XML 1.0 forbids these: C0 controls, U+FFFE, U+FFFF and unpaired surrogates (page-controlled text). */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: XML 1.0 forbids these characters.
 const NOT_XML =
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
