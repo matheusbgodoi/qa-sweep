@@ -5,6 +5,10 @@ branding:
   icon: check-circle
   color: green
 
+# Every input reaches the shell through `env:` (never `${{ inputs.* }}` inside `run:`),
+# and qa-sweep is installed in an isolated prefix under $RUNNER_TEMP: the action never
+# runs npm in your project, so pnpm/yarn workspaces and lifecycle scripts are untouched.
+
 inputs:
   url:
     description: Base URL of the running app (overrides baseUrl in the config).
@@ -34,47 +38,81 @@ inputs:
     description: Browsers to install (chromium, webkit or "chromium webkit").
     default: chromium webkit
   version:
-    description: qa-sweep version from npm.
-    default: "1"
+    description: Exact qa-sweep version from npm. Defaults to the version this action was released with.
+    default: "1.1.0-dev.0"
+  node-version:
+    description: Node.js to set up when the runner's Node is older than qa-sweep needs (>=22.12).
+    default: "22"
   out:
-    description: Output directory.
+    description: Output directory (relative to working-directory, or absolute).
     default: qa-results
   upload-artifact:
     description: Upload the output directory as a workflow artifact.
     default: "true"
+  artifact-name:
+    description: Artifact name. Default qa-sweep-report-<job>-<matrix index>-<attempt>, unique per matrix job and re-run.
+    required: false
   working-directory:
     description: Directory to run in (where the config lives).
     default: .
 
 outputs:
   exit-code:
-    description: 0 clean, 1 findings at or above fail-on, 2 setup or config problem.
+    description: 0 clean, 1 findings at or above fail-on, 2 usage, config or setup problem, 3 internal error.
     value: ${{ steps.run.outputs.exit-code }}
   report:
-    description: Path to the HTML report.
-    value: ${{ inputs.working-directory }}/${{ inputs.out }}/index.html
+    description: Absolute path to the HTML report.
+    value: ${{ steps.run.outputs.report }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v5
-      with:
-        node-version: 22
-    - name: Install qa-sweep
+    - name: Check Node
+      id: node
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
       run: |
-        npm install --no-save "qa-sweep@${{ inputs.version }}"
-        echo "PLAYWRIGHT_VERSION=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_ENV"
-    - name: Cache Playwright browsers
-      uses: actions/cache@v4
+        if node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)' 2>/dev/null; then
+          echo "setup=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "setup=true" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Set up Node (only when the runner's is too old)
+      if: steps.node.outputs.setup == 'true'
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
       with:
-        path: ~/.cache/ms-playwright
-        key: qa-sweep-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-${{ inputs.browsers }}
+        node-version: ${{ inputs.node-version }}
+    - name: Install qa-sweep (isolated prefix)
+      shell: bash
+      env:
+        QA_VERSION: ${{ inputs.version }}
+      run: |
+        if ! [[ "$QA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "::error title=qa-sweep::version must be an exact version such as 1.1.0, got '$QA_VERSION'"
+          exit 2
+        fi
+        npm install --prefix "$RUNNER_TEMP/qa-sweep" --no-save --ignore-scripts --no-audit --no-fund "qa-sweep@$QA_VERSION"
+        {
+          echo "QA_SWEEP_BIN=$RUNNER_TEMP/qa-sweep/node_modules/.bin/qa-sweep"
+          echo "QA_SWEEP_PLAYWRIGHT=$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/qa-sweep/node_modules/playwright-core/package.json")"
+          echo "QA_SWEEP_BROWSERS_PATH=$HOME/.cache/ms-playwright"
+        } >> "$GITHUB_ENV"
+    - name: Cache Playwright browsers
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ env.QA_SWEEP_BROWSERS_PATH }}
+        key: qa-sweep-playwright-${{ runner.os }}-${{ env.QA_SWEEP_PLAYWRIGHT }}-${{ inputs.browsers }}
     - name: Install browsers
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      run: npx qa-sweep browsers ${{ inputs.browsers }} --with-deps
+      env:
+        QA_BROWSERS: ${{ inputs.browsers }}
+        PLAYWRIGHT_BROWSERS_PATH: ${{ env.QA_SWEEP_BROWSERS_PATH }}
+      run: |
+        if ! [[ "$QA_BROWSERS" =~ ^(chromium|webkit)( (chromium|webkit))?$ ]]; then
+          echo "::error title=qa-sweep::browsers must be chromium, webkit or 'chromium webkit', got '$QA_BROWSERS'"
+          exit 2
+        fi
+        # Unquoted on purpose: validated above, it splits into one or two engine names.
+        "$QA_SWEEP_BIN" browsers $QA_BROWSERS --with-deps
     - name: Run qa-sweep
       id: run
       shell: bash
@@ -89,6 +127,7 @@ runs:
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_ONLY_NEW: ${{ inputs.only-new }}
         INPUT_OUT: ${{ inputs.out }}
+        PLAYWRIGHT_BROWSERS_PATH: ${{ env.QA_SWEEP_BROWSERS_PATH }}
       run: |
         args=("$INPUT_COMMAND")
         [ -n "$INPUT_URL" ] && args+=("$INPUT_URL")
@@ -99,16 +138,22 @@ runs:
         [ -n "$INPUT_BASELINE" ] && args+=(--baseline "$INPUT_BASELINE")
         [ "$INPUT_ONLY_NEW" = "true" ] && args+=(--only-new)
         args+=(--out "$INPUT_OUT")
+        case "$INPUT_OUT" in
+          /*) out_dir="$INPUT_OUT" ;;
+          *) out_dir="$PWD/$INPUT_OUT" ;;
+        esac
+        echo "out-dir=$out_dir" >> "$GITHUB_OUTPUT"
+        echo "report=$out_dir/index.html" >> "$GITHUB_OUTPUT"
         set +e
-        npx qa-sweep "${args[@]}"
+        "$QA_SWEEP_BIN" "${args[@]}"
         code=$?
         set -e
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         exit $code
     - name: Upload report
-      if: always() && inputs.upload-artifact == 'true'
-      uses: actions/upload-artifact@v4
+      if: always() && inputs.upload-artifact == 'true' && steps.run.outputs.out-dir != ''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
-        name: qa-sweep-report
-        path: ${{ inputs.working-directory }}/${{ inputs.out }}
+        name: ${{ inputs.artifact-name || format('qa-sweep-report-{0}-{1}-{2}', github.job, strategy.job-index, github.run_attempt) }}
+        path: ${{ steps.run.outputs.out-dir }}
         if-no-files-found: ignore

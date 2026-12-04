@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        # 22.12 is the minimum in package.json engines; lts/* is the current LTS.
+        node: ["22.12", 24, "lts/*"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
