@@ -80,3 +80,48 @@ describe("summary output", () => {
     assert.ok(lines.filter((line) => line.includes("layout/tap-target")).length >= 147);
   });
 });
+
+describe("page-controlled text on the console", () => {
+  // A page (or a script it loads) can print `::error::` / `::stop-commands::` lines: GitHub runs them.
+  const injected = "boom\n::error title=INJECTED::from the page\r\n::stop-commands::tok";
+  const section = () => ({
+    command: "layout",
+    name: "layout-chromium",
+    title: "Layout (chromium)",
+    rows: [
+      {
+        heading: "/ @ phone (chromium)",
+        route: "/",
+        profile: "phone",
+        engine: "chromium",
+        findings: [
+          finding("page/console-error", `console error: ${injected}`, { target: injected }),
+          // Built without finding(): the console must still print one line.
+          { rule: "page/console-error", severity: "error", message: injected, target: "raw" },
+        ],
+      },
+    ],
+  });
+
+  for (const consoleOutput of ["full", "summary"])
+    it(`never prints a line that starts a workflow command (${consoleOutput})`, () => {
+      const config = configIn({ consoleOutput });
+      const run = createRun(config);
+      const lines = [];
+      const log = (line) => lines.push(...String(line).split(/\r?\n|\r/));
+      recordSection(run, section(), log);
+      finalizeRun(run, { log, env: { GITHUB_ACTIONS: "true" } });
+      const commands = lines.filter((line) => line.trimStart().startsWith("::"));
+      assert.deepEqual(commands, []);
+      assert.ok(
+        lines.some((line) => line.includes("INJECTED")),
+        "the text is kept, on one line",
+      );
+    });
+
+  it("finding() keeps messages and targets on one line", () => {
+    const f = finding("page/console-error", "a\nb\r\nc", { target: "x\ny" });
+    assert.equal(f.message, "a ⏎ b ⏎ c");
+    assert.equal(f.target, "x ⏎ y");
+  });
+});

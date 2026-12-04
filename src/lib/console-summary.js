@@ -6,14 +6,15 @@
  */
 import { describeTargetGroup, groupByRule } from "./finding-groups.js";
 import { sortBySeverity } from "./report.js";
-import { severityRank } from "./rules.js";
+import { severityRank, singleLine } from "./rules.js";
 
 const TOP_RULES = 10;
 const WORST_FINDINGS = 10;
 
 const icon = (severity) => ({ error: "✗", warning: "!", info: "·" })[severity] ?? "·";
+// Every page-controlled value goes through singleLine: a line of its own could be a GitHub workflow command.
 const findingLine = (f) =>
-  `${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}${f.waived ? "  [waived]" : ""}  (${f.rule})`;
+  `${icon(f.severity)} ${singleLine(f.message)}${f.isNew ? "  [new]" : ""}${f.waived ? "  [waived]" : ""}  (${f.rule})`;
 
 /**
  * @param {{ section: import("./report.js").Section, rows: import("./report.js").Row[],
@@ -28,7 +29,7 @@ export function printSection(recorded, log) {
 
 function printFull({ failing, resolved, verdict, reportPath }, log) {
   for (const row of failing) {
-    log(`\n✗ ${row.heading}`);
+    log(`\n✗ ${singleLine(row.heading)}`);
     for (const f of sortBySeverity(row.findings)) log(`   ${findingLine(f)}`);
   }
   if (resolved?.length) log(`\n✓ ${resolved.length} finding(s) resolved since baseline`);
@@ -41,7 +42,7 @@ function printSummary({ section, rows, resolved, verdict, reportPath, config }, 
   if (notAudited.length) {
     log("  NOT audited:");
     for (const row of notAudited)
-      log(`    ✗ ${row.heading} — ${row.findings.find(isRunFinding)?.message ?? row.status}`);
+      log(`    ✗ ${singleLine(row.heading)} — ${singleLine(row.findings.find(isRunFinding)?.message ?? row.status)}`);
   }
   const groups = groupByRule({ config, sections: [{ ...section, rows }] }).filter((g) => !g.rule.startsWith("run/"));
   if (groups.length) {
@@ -49,13 +50,14 @@ function printSummary({ section, rows, resolved, verdict, reportPath, config }, 
     log(`  By rule${groups.length > TOP_RULES ? ` (top ${TOP_RULES} of ${groups.length})` : ""}:`);
     for (const group of groups.slice(0, TOP_RULES))
       log(
-        `    ${icon(group.severity)} ${group.rule.padEnd(width)}  ${group.count} finding(s) on ${group.targets.length} target(s); most seen: ${describeTargetGroup(group.targets[0])}`,
+        `    ${icon(group.severity)} ${group.rule.padEnd(width)}  ${group.count} finding(s) on ${group.targets.length} target(s); most seen: ${singleLine(describeTargetGroup(group.targets[0]))}`,
       );
   }
   const worst = worstFindings(rows);
   if (worst.length) {
     log(`  Worst findings (${worst.length} shown, one per rule and target; all of them are in the report):`);
-    for (const { row, f } of worst) log(`    ${icon(f.severity)} ${row.heading} — ${f.message}  (${f.rule})`);
+    for (const { row, f } of worst)
+      log(`    ${icon(f.severity)} ${singleLine(row.heading)} — ${singleLine(f.message)}  (${f.rule})`);
   }
   if (resolved?.length) log(`  ✓ ${resolved.length} finding(s) resolved since baseline`);
 }

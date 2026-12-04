@@ -62,7 +62,24 @@ const RANK = { error: 3, warning: 2, info: 1, off: 0 };
 export function finding(rule, message, extra = {}) {
   const severity = extra.severity ?? RULES[rule]?.severity;
   if (!severity) throw new Error(`Unknown rule without severity: ${rule}`);
-  return { rule, severity, message, ...(extra.target ? { target: extra.target } : {}) };
+  return {
+    rule,
+    severity,
+    message: singleLine(message),
+    ...(extra.target ? { target: singleLine(extra.target) } : {}),
+  };
+}
+
+/**
+ * Text on one line: line breaks become " ⏎ ". Messages carry page-controlled
+ * text (console messages, titles); on a line of its own, `::error::` or
+ * `::stop-commands::` would be run by GitHub Actions, and every report
+ * format expects one line per finding.
+ *
+ * @param {string} text
+ */
+export function singleLine(text) {
+  return String(text).replace(/\r\n|[\r\n\u2028\u2029]/g, " ⏎ ");
 }
 
 /**
