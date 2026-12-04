@@ -23,7 +23,7 @@ import { measureFixedLayers } from "../probes/fixed-layers.js";
 import { measureHitTest } from "../probes/hit-test.js";
 import { installLayoutHelpers, RUNNING_TEXT_RATIO } from "../probes/layout-helpers.js";
 import { CONTROL_SELECTOR, measureLayout, scrollToAndSettle } from "../probes/layout-probe.js";
-import { applyPseudoLocale } from "../probes/pseudo-locale.js";
+import { applyTextVariant } from "../probes/pseudo-locale.js";
 import { LABEL_MAX, measureTextLines, VALUE_PATTERN } from "../probes/text-lines.js";
 import { attachSignals } from "../signals/index.js";
 
@@ -190,7 +190,7 @@ async function sweepOne({ browser, engine, route, profile, firstProfile, config,
   try {
     result.screen = await openScreen(page, { route, config });
     if (!result.screen.audited) return result;
-    if (config.pseudoLocale) await page.evaluate(applyPseudoLocale, config.pseudoLocale);
+    if (config.pseudoLocale) await applyTextVariant(page, config.pseudoLocale);
 
     const shotDir = join(config.outDir, "screenshots", routeSlug(route));
     if (screenshots) mkdirSync(shotDir, { recursive: true });
@@ -200,7 +200,7 @@ async function sweepOne({ browser, engine, route, profile, firstProfile, config,
       screenshots: screenshots ? config.screenshotsPerRoute : 0,
       pathFor: (step) => join(shotDir, `${prefix}-${String(step).padStart(2, "0")}.png`),
       // Lazy sections mount while scrolling; rewrite their text too.
-      afterStep: config.pseudoLocale ? () => page.evaluate(applyPseudoLocale, config.pseudoLocale) : undefined,
+      afterStep: config.pseudoLocale ? () => applyTextVariant(page, config.pseudoLocale) : undefined,
     });
     result.measurements = await measureStops(page, config);
     result.signals = await signals.collect();

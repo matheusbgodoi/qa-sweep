@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { measureBlankBands } from "../lib/blank-bands.js";
 import {
   assertServerReachable,
   createQaContext,
@@ -19,6 +20,9 @@ import { openScreen } from "../lib/screen.js";
 import { legacyRouteSlug, routeSlug } from "../lib/urls.js";
 import { scrollThrough } from "./layout.js";
 
+/** Shortest uniform band that counts as blank, in CSS pixels. */
+const BLANK_BAND_CSS_PX = 300;
+
 /**
  * Visual regression against committed baselines.
  *
@@ -26,6 +30,12 @@ import { scrollThrough } from "./layout.js";
  * font rendering differs between macOS and Linux, so a baseline from a laptop
  * never matches a CI runner. Generate CI baselines on CI (or in the same
  * Docker image) with `--update`.
+ *
+ * `visual.stepped` captures one viewport per scroll step instead of one
+ * full-page image (`…-01.png`, `…-02.png`): scroll-driven scenes only render
+ * while scrolled to. A full-page capture that is mostly blank where the page
+ * has content is reported as visual/blank-capture instead of being approved
+ * silently.
  *
  * @param {Record<string, any>} config
  * @param {{ log?: (line: string) => void, run?: import("../lib/report.js").Run, update?: boolean }} [io]
@@ -53,19 +63,28 @@ export function runVisual(config, { update = false, ...io } = {}) {
         for (const route of routes) {
           for (const profile of profiles) {
             const suffix = `-${engine}-${profile.name}-${process.platform}.png`;
-            const name = `${routeSlug(route)}${suffix}`;
+            const stem = `${routeSlug(route)}${suffix.slice(0, -".png".length)}`;
+            const name = `${stem}.png`;
             const findings = [];
             const screenshots = [];
             try {
-              const { screen, actual } = await capture({ browser, route, profile, devices, config });
+              const { screen, images, blankRatio } = await capture({ browser, route, profile, devices, config });
               // Never compare with, or write, a baseline of a screen that is not the route.
               if (!screen.audited) findings.push(notAuditedFinding(screen));
               else {
-                const baselinePath = update
-                  ? join(baselineDir, name)
-                  : resolveBaseline(baselineDir, route, routes, suffix, log);
-                const compared = compareWithBaseline({ actual, baselinePath, name, outDir, update, config });
-                findings.push(...compared.findings);
+                const compared = config.visual.stepped
+                  ? compareSteps({ steps: images, stem, baselineDir, outDir, update, config })
+                  : compareWithBaseline({
+                      actual: images[0],
+                      baselinePath: update
+                        ? join(baselineDir, name)
+                        : resolveBaseline(baselineDir, route, routes, suffix, log),
+                      name,
+                      outDir,
+                      update,
+                      config,
+                    });
+                findings.push(...compared.findings, ...blankCaptureFindings(blankRatio, stem, config));
                 screenshots.push(...compared.screenshots);
               }
             } catch (error) {
@@ -153,6 +172,125 @@ function compareWithBaseline({ actual, baselinePath, name, outDir, update, confi
   };
 }
 
+/**
+ * Stepped mode: one baseline per scroll step. A different number of steps
+ * means the page height changed: one visual/size-changed, no step diffs.
+ * `--update` also removes the steps the page no longer has.
+ *
+ * @returns {{ findings: import("../lib/rules.js").Finding[], screenshots: string[] }}
+ */
+function compareSteps({ steps, stem, baselineDir, outDir, update, config }) {
+  const stepName = (index) => `${stem}-${String(index + 1).padStart(2, "0")}.png`;
+  const existing = baselineSteps(baselineDir, stem);
+  if (update || !existing.length) {
+    for (const [index, image] of steps.entries()) writeFileSync(join(baselineDir, stepName(index)), image);
+    for (const file of existing.slice(steps.length)) rmSync(join(baselineDir, file));
+    return {
+      findings: update
+        ? []
+        : [
+            finding(
+              "visual/new-baseline",
+              `baseline created: ${steps.length} step(s) ${join(baselineDir, `${stem}-NN.png`)}`,
+            ),
+          ],
+      screenshots: [],
+    };
+  }
+  if (existing.length !== steps.length) {
+    const screenshots = steps.map((image, index) => {
+      const path = join(outDir, stepName(index).replace(/\.png$/, "-actual.png"));
+      writeFileSync(path, image);
+      return path;
+    });
+    return {
+      findings: [
+        finding(
+          "visual/size-changed",
+          `the page now takes ${steps.length} scroll step(s) (baseline ${existing.length}): its height changed`,
+          { target: `${stem}-NN.png` },
+        ),
+      ],
+      screenshots,
+    };
+  }
+  const compared = steps.map((actual, index) =>
+    compareWithBaseline({
+      actual,
+      baselinePath: join(baselineDir, stepName(index)),
+      name: stepName(index),
+      outDir,
+      update: false,
+      config,
+    }),
+  );
+  return {
+    findings: compared.flatMap((result) => result.findings),
+    screenshots: compared.flatMap((result) => result.screenshots),
+  };
+}
+
+/** Baseline step files of `stem`, in step order. */
+function baselineSteps(baselineDir, stem) {
+  return readdirSync(baselineDir)
+    .filter((file) => file.startsWith(`${stem}-`) && /^-\d{2,}\.png$/.test(file.slice(stem.length)))
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+}
+
+/**
+ * Share of a full-page capture that came out blank although the page has
+ * content laid out there (D79): interior uniform bands (≥ 300 CSS px) that
+ * hold text or media boxes. Bands with nothing in the DOM are real whitespace.
+ *
+ * @returns {Promise<number>} 0..1
+ */
+async function capturedBlankRatio(page, image, dpr) {
+  const { bands, height } = measureBlankBands(image, { minBandPx: BLANK_BAND_CSS_PX * dpr });
+  if (!bands.length) return 0;
+  const holdsContent = await page.evaluate(
+    bandsHoldingContent,
+    bands.map((band) => ({ from: band.from / dpr, to: band.to / dpr })),
+  );
+  const blankRows = bands.reduce((sum, band, index) => sum + (holdsContent[index] ? band.to - band.from : 0), 0);
+  return blankRows / height;
+}
+
+/**
+ * Runs INSIDE the page (scrolled to the top, as captured). For each band of
+ * document rows, whether a non-empty text node or a media element is laid out
+ * in it — hidden by a scroll-driven scene or not.
+ *
+ * @param {Array<{ from: number, to: number }>} bands CSS px, document coordinates
+ * @returns {boolean[]}
+ */
+function bandsHoldingContent(bands) {
+  const boxes = [];
+  const add = (rect) => {
+    if (rect.width && rect.height) boxes.push([rect.top + window.scrollY, rect.bottom + window.scrollY]);
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (walker.nextNode()) {
+    if (!walker.currentNode.data.trim()) continue;
+    range.selectNodeContents(walker.currentNode);
+    for (const rect of range.getClientRects()) add(rect);
+  }
+  for (const el of document.body.querySelectorAll("img, svg, canvas, video, iframe")) add(el.getBoundingClientRect());
+  return bands.map(({ from, to }) => boxes.some(([top, bottom]) => top < to && bottom > from));
+}
+
+/** visual/blank-capture above `visual.blankBandRatio`. */
+function blankCaptureFindings(blankRatio, stem, config) {
+  if (blankRatio <= config.visual.blankBandRatio) return [];
+  return [
+    finding(
+      "visual/blank-capture",
+      `${Math.round(blankRatio * 100)}% of the page captured blank — scroll-driven scenes render blank in a full-page capture; use visual.stepped`,
+      { target: stem },
+    ),
+  ];
+}
+
 async function capture({ browser, route, profile, devices, config }) {
   const context = await createQaContext(
     await browser.get(),
@@ -162,17 +300,31 @@ async function capture({ browser, route, profile, devices, config }) {
   try {
     const page = await context.newPage();
     const screen = await openScreen(page, { route, config });
-    if (!screen.audited) return { screen, actual: null };
+    if (!screen.audited) return { screen, images: [], blankRatio: 0 };
     // Wake lazy content first; a cold fullPage capture misses IntersectionObserver reveals.
     await scrollThrough(page, { maxSteps: config.maxScrollSteps });
     await page.evaluate(() => document.fonts?.ready);
-    const actual = await page.screenshot({
-      fullPage: config.visual.fullPage,
-      animations: "disabled",
-      caret: "hide",
-      mask: config.visual.mask.map((selector) => page.locator(selector)),
+    const shoot = (fullPage) =>
+      page.screenshot({
+        fullPage,
+        animations: "disabled",
+        caret: "hide",
+        mask: config.visual.mask.map((selector) => page.locator(selector)),
+      });
+    if (!config.visual.stepped) {
+      const image = await shoot(config.visual.fullPage);
+      const blankRatio = config.visual.fullPage ? await capturedBlankRatio(page, image, profile.dpr) : 0;
+      return { screen, images: [image], blankRatio };
+    }
+    const images = [];
+    await scrollThrough(page, {
+      maxSteps: config.maxScrollSteps,
+      afterStep: async () => {
+        images.push(await shoot(false));
+      },
     });
-    return { screen, actual };
+    // Each step shows what a reader sees at that scroll position: nothing to second-guess.
+    return { screen, images, blankRatio: 0 };
   } finally {
     await context.close().catch(() => {});
   }

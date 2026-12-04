@@ -15,12 +15,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RULES } from "../../src/lib/rules.js";
 
-const KNOWN_UNTESTED = Object.freeze([
-  "content/removed",
-  "content/added",
-  "links/mixed-content",
-  "visual/size-changed",
-]);
+const KNOWN_UNTESTED = Object.freeze(["links/mixed-content"]);
 
 const TEST_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SELF = fileURLToPath(import.meta.url);

@@ -1,3 +1,18 @@
+import { applyWorstCase, WORST_TEXT } from "./worst-case.js";
+
+/**
+ * Applies the configured pseudo-locale to the page; call again after lazy
+ * content mounts (each mode only rewrites text it has not seen).
+ *
+ * @param {import("playwright").Page} page
+ * @param {"accented"|"rtl"|"worst"} mode
+ * @returns {Promise<number>} text nodes rewritten
+ */
+export function applyTextVariant(page, mode) {
+  if (mode === "worst") return page.evaluate(applyWorstCase, WORST_TEXT);
+  return page.evaluate(applyPseudoLocale, mode);
+}
+
 /**
  * Runs INSIDE the page. Rewrites visible text to expose i18n layout bugs
  * without any support from the app:
@@ -72,7 +87,8 @@ export function applyPseudoLocale(mode) {
     Y: "Ý",
     Z: "Ž",
   };
-  const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "CODE", "PRE", "KBD", "SAMP", "TEXTAREA", "SVG"]);
+  // localName is lower-case for HTML and SVG alike; tagName is upper-case only for HTML, so the SVG skip never matched (D45).
+  const SKIP = new Set(["script", "style", "noscript", "template", "code", "pre", "kbd", "samp", "textarea", "svg"]);
   if (!window.__qaSweepPseudo) window.__qaSweepPseudo = new WeakSet();
   const seen = window.__qaSweepPseudo;
   const transform = (text) => {
@@ -88,7 +104,7 @@ export function applyPseudoLocale(mode) {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       for (let el = node.parentElement; el; el = el.parentElement)
-        if (SKIP.has(el.tagName)) return NodeFilter.FILTER_REJECT;
+        if (SKIP.has(el.localName)) return NodeFilter.FILTER_REJECT;
       return seen.has(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });

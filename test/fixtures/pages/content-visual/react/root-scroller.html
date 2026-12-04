@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>App shell</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;font:16px/1.5 system-ui,sans-serif}
+#root{height:100%;overflow-y:auto}.section{height:900px;padding:16px;border-bottom:1px solid #ccc}</style></head>
+<body><div id="root"><div class="section">First section</div><div class="section">Second section</div>
+<div class="section" id="lazy"></div></div>
+<script>
+  // The body never scrolls; #root does. The last section mounts its copy only when scrolled into view.
+  new IntersectionObserver(([entry], observer) => {
+    if (!entry.isIntersecting) return;
+    entry.target.textContent = "Lazy section mounted on scroll";
+    observer.disconnect();
+  }).observe(document.getElementById("lazy"));
+</script></body></html>

@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cart</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;padding:16px}nav{display:flex;gap:12px}
+@media (max-width: 600px){.mobile-only{display:none}}</style></head>
+<body><div id="root"></div>
+<script>
+  // What React/SSR produces: one text node per JSX expression, <!-- --> separators, no <b>.
+  const h = (tag, ...parts) => {
+    const el = document.createElement(tag);
+    for (const part of parts) {
+      if (typeof part === "string") el.append(document.createTextNode(part), document.createComment(" "));
+      else el.append(part);
+    }
+    return el;
+  };
+  const nav = h("nav", h("a", "Home"), h("a", "Pricing"));
+  const total = h("p", "Total:", " ", "5", " ", "items");
+  const hello = h("p", "Hello world again");
+  const list = h("ul", h("li", "Ships in ", "2", " days"), h("li", "Free returns"));
+  const mobile = h("p", "Tap to call us");
+  mobile.className = "mobile-only";
+  const main = h("main", h("h1", "Your ", "cart"), total, hello, list, mobile);
+  document.getElementById("root").append(nav, main);
+</script></body></html>
