@@ -29,6 +29,8 @@ const NOISE = noisePng(200, 200);
 const WIDE = solidPng(1600, 900);
 const BIG_JS = `/* synthetic bundle */\n${"window.__qaFixture = (window.__qaFixture || 0) + 1;\n".repeat(1000)}`;
 const BIG_CSS = `/* synthetic stylesheet */\n${Array.from({ length: 800 }, (_, i) => `.rule-${i} { margin: ${i % 7}px; }`).join("\n")}`;
+/** About 300 KB: under Slow 4G it alone takes well over a second to arrive. */
+const BLOCKING_CSS = `/* synthetic render-blocking stylesheet */\n${Array.from({ length: 9000 }, (_, i) => `.blocking-${i} { padding: ${i % 9}px; }`).join("\n")}`;
 const BUSY_JS = "{ const end = performance.now() + 400; while (performance.now() < end) {} }";
 
 const send = (res, status, headers, body) => {
@@ -52,6 +54,23 @@ export default async function perfRoutes(_req, res, url, ctx) {
 <script src="/perf/assets/app-A1b2C3d4.js"></script>`,
       ),
     );
+    return true;
+  }
+  if (path === "/perf/blocking-css") {
+    send(
+      res,
+      200,
+      { "content-type": "text/html; charset=utf-8" },
+      page(
+        "Render-blocking stylesheet",
+        '<link rel="stylesheet" href="/perf/blocking.css">',
+        "<h1>Blocked render</h1><p>Nothing paints before the stylesheet arrives.</p>",
+      ),
+    );
+    return true;
+  }
+  if (path === "/perf/blocking.css") {
+    send(res, 200, { "content-type": "text/css" }, BLOCKING_CSS);
     return true;
   }
   if (path === "/perf/assets/app-A1b2C3d4.js") {

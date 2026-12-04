@@ -208,6 +208,55 @@ describe("origin-scoped auth", () => {
   });
 });
 
+describe("redirects through qa-sweep's request handler", () => {
+  // WebKit refuses a fulfilled 3xx: every handled redirect used to hang page.goto until the timeout.
+  const echoAfter = async (engine, config, path) => {
+    const browser = await createResilientBrowser(engine);
+    try {
+      const context = await createQaContext(await browser.get(), {}, config);
+      const page = await context.newPage();
+      await page.goto(`${server.baseUrl}${path}`, { timeout: 8000 });
+      return { url: page.url(), echoed: JSON.parse(await page.textContent("body")) };
+    } finally {
+      await browser.close();
+    }
+  };
+  const sameOriginHop = `/hop?to=${encodeURIComponent("/echo-headers")}`;
+  const crossOriginHop = () => `/hop?to=${encodeURIComponent(`${server.altOrigin}/echo-headers`)}`;
+  const chainLeavingOrigin = () => `/hop?to=${encodeURIComponent(crossOriginHop())}`;
+
+  for (const engine of ["chromium", "webkit"]) {
+    it(`${engine}: follows a same-origin redirect on a local host (strip on) and with auth.headers`, async () => {
+      const strip = await echoAfter(engine, configFor({}), sameOriginHop);
+      assert.equal(strip.url, `${server.baseUrl}/echo-headers`);
+      const withHeaders = await echoAfter(engine, configFor({ auth: { headers: { "x-secret": "S" } } }), sameOriginHop);
+      assert.equal(withHeaders.url, `${server.baseUrl}/echo-headers`);
+      assert.equal(withHeaders.echoed["x-secret"], "S", "a chain that stays on the origin keeps the header");
+    });
+
+    it(`${engine}: follows a cross-origin redirect without carrying auth.headers`, async () => {
+      const config = configFor({ auth: { headers: { "x-secret": "S" } } });
+      for (const path of [crossOriginHop(), chainLeavingOrigin()]) {
+        const { url, echoed } = await echoAfter(engine, config, path);
+        assert.equal(url, `${server.altOrigin}/echo-headers`);
+        assert.equal(echoed["x-secret"], undefined, path);
+      }
+    });
+  }
+
+  it("webkit: the wrong-screen guard reports a login redirect instead of a timeout", async () => {
+    const config = configFor({
+      routes: ["/private", "/clean"],
+      engines: ["webkit"],
+      profiles: { webkit: [LAPTOP] },
+      navigationTimeoutMs: 8000,
+    });
+    assert.equal(await runLayout(config, { log: silent }), 1);
+    const [privateRow] = readJson(config, "layout-webkit");
+    onlyNotAudited(privateRow, /redirected to \/login/);
+  });
+});
+
 describe("preflight", () => {
   it("stops the run with exit 2 when the app's stylesheet does not load", async () => {
     const dir = tmp();
@@ -230,6 +279,30 @@ describe("preflight", () => {
       lines.join("\n"),
       /Preflight \(chromium\): the app's styles did not load — .*\/foundation\/missing\.css answered 404/,
     );
+  });
+});
+
+describe("preflight on a first route that does not load", () => {
+  it("leaves the failure to the screen rows (exit 1), never an internal error (exit 3)", async () => {
+    const dir = tmp();
+    const file = join(dir, "qa-sweep.config.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        baseUrl: server.baseUrl,
+        routes: ["/slow?ms=4000", "/clean"],
+        screenshots: false,
+        navigationTimeoutMs: 1000,
+        networkIdleTimeoutMs: 300,
+        settleMs: 50,
+        profiles: { chromium: [LAPTOP] },
+        reporters: [],
+      }),
+    );
+    const lines = [];
+    assert.equal(await main(["layout", "-c", file], { log: (l) => lines.push(l), cwd: dir, env: {} }), 1);
+    assert.doesNotMatch(lines.join("\n"), /Internal error|qa-sweep bug/);
+    assert.match(lines.join("\n"), /\/slow\?ms=4000 @ laptop .* TimeoutError/);
   });
 });
 

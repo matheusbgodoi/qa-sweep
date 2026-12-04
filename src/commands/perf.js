@@ -180,6 +180,7 @@ function rowFindings({ metrics, profile, config, page, reported }) {
 async function measureOnce({ browser, route, profile, throttled, devices, config, guard }) {
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config, {
     intercept: false,
+    realNetwork: true,
   });
   try {
     await context.addInitScript(installVitalsObserver);

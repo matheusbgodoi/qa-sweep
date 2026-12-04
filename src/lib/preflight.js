@@ -11,7 +11,8 @@ import { joinUrl, safeOrigin } from "./urls.js";
  * Loads the first route once per engine per run (memoized on `run.preflight`)
  * and throws SetupError when a same-origin stylesheet or font failed or
  * answered ≥ 400, or when `<link rel=stylesheet>` exists but no same-origin
- * stylesheet loaded a single rule.
+ * stylesheet loaded a single rule. When the first route itself does not load
+ * (timeout, connection error) the preflight is inconclusive and passes.
  *
  * @param {{ preflight?: Record<string, Promise<void>> } | null} run
  * @param {"chromium"|"webkit"} engine
@@ -42,7 +43,12 @@ async function checkStyles(engine, browser, config) {
       if (!/ERR_ABORTED|cancelled/i.test(reason) && isAssetOrUpgraded(request, origin))
         failures.push(`${request.url()} failed (${reason})${upgradeHint(request.url(), config.baseUrl)}`);
     });
-    await gotoAndSettle(page, joinUrl(config.baseUrl, config.routes[0]), config);
+    // A first route that does not load says nothing about the styles: the screen rows report it (run/failed).
+    const loaded = await gotoAndSettle(page, joinUrl(config.baseUrl, config.routes[0]), config).then(
+      () => true,
+      () => false,
+    );
+    if (!loaded) return;
     if (failures.length)
       throw new SetupError(
         `Preflight (${engine}): the app's styles did not load — ${failures[0]}. Fix it before auditing.`,

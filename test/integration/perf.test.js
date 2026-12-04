@@ -80,6 +80,21 @@ describe("perf: metrics", () => {
   });
 });
 
+describe("perf: throttling with auth.headers", () => {
+  // A response the handler fulfils skips CDP throttling: authenticated runs used to measure at localhost speed.
+  for (const auth of [{}, { headers: { "x-bypass": "synthetic" } }]) {
+    it(`throttles first-party responses ${auth.headers ? "with" : "without"} auth.headers`, async () => {
+      const [row] = await perfRows({
+        routes: ["/perf/blocking-css"],
+        profiles: { perf: [PHONE] },
+        perf: { runs: 1 },
+        auth,
+      });
+      assert.ok(row.metrics.lcpMs > 2500, `LCP ${row.metrics.lcpMs} ms`);
+    });
+  }
+});
+
 describe("perf: LCP diagnostics (G54)", () => {
   it("flags a lazy-loaded LCP image and gives the breakdown", async () => {
     const rows = await perfRows({ routes: ["/perf/lcp-lazy"], perf: { runs: 1, budgets: { lcpMs: 1 } } });

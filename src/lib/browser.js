@@ -162,9 +162,12 @@ export async function createResilientBrowser(engineName, { run, classicScrollbar
  * @param {import("playwright").Browser} browser
  * @param {Record<string, any>} contextOptions
  * @param {Record<string, any>} config
- * @param {{ intercept?: boolean }} [options] intercept=false keeps the server's real CSP (header checks, performance)
+ * @param {{ intercept?: boolean, realNetwork?: boolean }} [options] intercept=false keeps the server's real
+ *   CSP (header checks, performance); realNetwork=true (perf) lets the browser itself load every response so
+ *   CDP throttling and transfer accounting apply: same-origin requests get auth.headers through
+ *   route.continue, and only documents are fetched first to see whether they redirect
  */
-export async function createQaContext(browser, contextOptions, config, { intercept = true } = {}) {
+export async function createQaContext(browser, contextOptions, config, { intercept = true, realNetwork = false } = {}) {
   const auth = config.auth ?? {};
   const origin = safeOrigin(config.baseUrl);
   if (auth.storageState && !existsSync(auth.storageState))
@@ -183,6 +186,8 @@ export async function createQaContext(browser, contextOptions, config, { interce
     strip: Boolean(intercept && config.stripUpgradeInsecureRequests),
     shouldBlock: blockPredicate(config),
     blocked,
+    engine: browser.browserType().name(),
+    realNetwork,
   };
   if (rules.strip || rules.headers || rules.shouldBlock)
     await context.route("**/*", (route) => handleRoute(route, rules));
@@ -242,9 +247,10 @@ function blockPredicate(config) {
  * One handler for every request:
  * - blocked requests are aborted and their origin recorded;
  * - auth headers go ONLY to the app's own origin, never to analytics or CDNs.
- *   Such requests are fetched here without following redirects and handed back
- *   to the browser, so a redirect to another origin is a NEW request that
- *   re-enters this handler and carries no headers (D49);
+ *   Such requests are fetched here without following redirects. Playwright
+ *   never routes the later hops of a redirect again, and route.continue()
+ *   applies its headers to every hop, so a redirect is replayed with the
+ *   headers only when its whole chain stays on the app's origin (D49);
  * - documents served over http on a loopback/private host lose
  *   `upgrade-insecure-requests` (see stripUpgradeInsecureRequests).
  */
@@ -259,11 +265,15 @@ async function handleRoute(route, rules) {
   const merged = rules.headers && safeOrigin(url) === rules.origin ? { ...request.headers(), ...rules.headers } : null;
   const strip = rules.strip && request.resourceType() === "document" && servesLocally(url);
   if (!merged && !strip) return route.continue().catch(() => {});
+  // perf: a fulfilled response skips CDP throttling, so only documents are fetched (to see a redirect first).
+  if (rules.realNetwork && !request.isNavigationRequest()) return route.continue({ headers: merged }).catch(() => {});
   try {
     // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
     // them itself and page.url() still reveals the redirect. Following them
     // here would silently serve the target's body under the original URL.
     const response = await route.fetch({ maxRedirects: 0, ...(merged ? { headers: merged } : {}) });
+    if (isRedirect(response)) return await followRedirect(route, response, rules, merged);
+    if (rules.realNetwork) return await route.continue({ headers: merged });
     const responseHeaders = { ...response.headers() };
     const csp = responseHeaders["content-security-policy"];
     if (strip && csp) responseHeaders["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
@@ -272,6 +282,41 @@ async function handleRoute(route, rules) {
     // Never retry with the auth headers: continuing would let the browser follow a redirect with them.
     await route.continue().catch(() => {});
   }
+}
+
+const isRedirect = (response) => response.status() >= 300 && response.status() < 400 && response.headers().location;
+
+/**
+ * Lets the browser follow a redirect the handler fetched. WebKit refuses a
+ * fulfilled 3xx (the navigation would hang until its timeout), so GET and HEAD
+ * hops are replayed with route.continue(), carrying the auth headers only when
+ * every hop stays on the app's origin. Any other method was already sent once:
+ * Chromium takes the 3xx as is; WebKit continues to the Location with a GET
+ * (a 303 after a form post), without auth, instead of posting twice.
+ */
+async function followRedirect(route, response, rules, merged) {
+  const request = route.request();
+  if (["GET", "HEAD"].includes(request.method())) {
+    const keepHeaders = merged && (await chainStaysOnOrigin(route, response, rules.origin, merged));
+    return route.continue(keepHeaders ? { headers: merged } : undefined);
+  }
+  if (rules.engine !== "webkit") return route.fulfill({ response });
+  return route.continue({ url: new URL(response.headers().location, request.url()).href, method: "GET" });
+}
+
+const MAX_REDIRECT_HOPS = 10;
+
+/** Walks the redirect chain (GET, same headers) and says whether it ends without leaving `origin`. */
+async function chainStaysOnOrigin(route, response, origin, headers) {
+  let url = route.request().url();
+  let hop = response;
+  for (let count = 0; count < MAX_REDIRECT_HOPS; count++) {
+    if (!isRedirect(hop)) return true;
+    url = new URL(hop.headers().location, url).href;
+    if (safeOrigin(url) !== origin) return false;
+    hop = await route.fetch({ url, maxRedirects: 0, headers, method: "GET" });
+  }
+  return false;
 }
 
 /** http: on localhost or a private network: where WebKit's upgrade to https breaks every asset. */
@@ -296,7 +341,15 @@ function servesLocally(url) {
  */
 export async function stripUpgradeInsecureRequests(context) {
   await context.route("**/*", (route) =>
-    handleRoute(route, { origin: null, headers: null, strip: true, shouldBlock: null, blocked: new Set() }),
+    handleRoute(route, {
+      origin: null,
+      headers: null,
+      strip: true,
+      shouldBlock: null,
+      blocked: new Set(),
+      engine: context.browser()?.browserType().name(),
+      realNetwork: false,
+    }),
   );
 }
 
