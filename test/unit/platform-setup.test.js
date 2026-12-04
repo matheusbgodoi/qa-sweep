@@ -156,6 +156,12 @@ describe("top-level error handling (D56)", () => {
     assert.match(out.lines.join("\n"), /3 internal error/);
   });
 
+  it("help documents the interrupt exit codes 130 and 143", async () => {
+    const out = capture();
+    await main(["--help"], out);
+    assert.match(out.lines.join("\n"), /130 interrupted \(SIGINT\) · 143 terminated \(SIGTERM\)/);
+  });
+
   it("an invalid --route for login is a usage error before any browser opens", async () => {
     const cwd = tmp();
     const out = capture();

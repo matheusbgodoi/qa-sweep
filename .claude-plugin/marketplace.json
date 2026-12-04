@@ -7,7 +7,7 @@
       "name": "qa-sweep",
       "source": "./",
       "description": "Evidence-first QA skill: layout, states, accessibility, performance, SEO, security, links and visual regression in real browsers.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "testing"
     }
   ]

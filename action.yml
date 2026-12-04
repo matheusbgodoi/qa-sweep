@@ -39,7 +39,7 @@ inputs:
     default: chromium webkit
   version:
     description: Exact qa-sweep version from npm. Defaults to the version this action was released with.
-    default: "1.1.0-dev.0"
+    default: "1.1.0"
   node-version:
     description: Node.js to set up when the runner's Node is older than qa-sweep needs (>=22.12).
     default: "22"

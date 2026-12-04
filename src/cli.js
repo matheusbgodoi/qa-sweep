@@ -50,12 +50,15 @@ Checks (each writes Markdown, JSON and the run-wide HTML/JUnit/SARIF reports)
                                                fixed bars, clipped text, console errors
   qa-sweep states [url] [--only a,b]           dialogs, sheets and menus opened by interaction (+ axe inside)
   qa-sweep redirects [url]                     status codes and Location headers
-  qa-sweep a11y [url]                          axe-core WCAG 2.2 AA + text spacing, reflow, keyboard focus,
-                                               reduced motion, dark-mode contrast
-  qa-sweep perf [url]                          LCP, CLS, TBT, FCP with mobile throttling, image and weight budgets
-  qa-sweep links [url]                         crawl: broken links, failed requests, mixed content
-  qa-sweep seo [url]                           title, description, canonical, robots, OG, JSON-LD, sitemap
-  qa-sweep security [url]                      security headers, cookie flags, public source maps
+  qa-sweep a11y [url]                          axe-core WCAG 2.2 AA + text spacing, reflow, text resize,
+                                               keyboard walk and focus, labels, motion, dark-mode contrast
+  qa-sweep perf [url]                          LCP, CLS, TBT, FCP with mobile throttling, LCP breakdown,
+                                               images, caching, compression and weight budgets
+  qa-sweep links [url]                         crawl: broken links, failed requests, mixed content, redirects
+  qa-sweep seo [url]                           title, description, canonical, robots, OG, JSON-LD, sitemap,
+                                               hreflang, soft 404
+  qa-sweep security [url]                      headers and CSP, cookie flags, source maps, secrets in bundles,
+                                               supply chain (black-box: GET/HEAD to the app's own origin)
   qa-sweep visual [url] [--update]             screenshot baselines and pixel diffs
   qa-sweep content-diff <baseline> <candidate> visible-text diff between two servers
   qa-sweep all [url] [--checks a,b]            every check in "checks" (default: all but visual)
@@ -93,7 +96,8 @@ Options
   -v, --version               show the version
 
 Exit codes: 0 clean · 1 findings at or above --fail-on · 2 usage, config or setup problem
-            · 3 internal error (a qa-sweep bug: rerun with QA_SWEEP_DEBUG=1 and report it).
+            (also when most screens were NOT audited) · 3 internal error (a qa-sweep bug: rerun
+            with QA_SWEEP_DEBUG=1 and report it) · 130 interrupted (SIGINT) · 143 terminated (SIGTERM).
 Docs: https://github.com/matheusbgodoi/qa-sweep`;
 
 const OPTIONS = {
