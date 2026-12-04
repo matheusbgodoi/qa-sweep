@@ -51,8 +51,10 @@ const CAROUSEL_SAMPLES = 6;
  *
  * Every probe runs on its own: one that cannot run is reported as
  * `a11y/probe-failed` (axe: `a11y/axe-failed`) and the others still run.
- * Contexts bypass the page's CSP: the probes inject styles and axe, and CSP is
- * the security check's job.
+ * The page's CSP stays in force, so the audited page is the one users get and
+ * a script the policy forbids is never fetched. axe and the probes run through
+ * the automation channel, which CSP does not govern; text spacing adds a
+ * constructed stylesheet, which style-src does not govern either.
  *
  * Automated checks find a fraction of real barriers (~30–57 % depending on the
  * study). A clean run is not a WCAG conformance claim.
@@ -121,11 +123,7 @@ async function auditRoute({ browser, engine, route, profile, first, devices, con
   const options = config.a11y;
   const findings = [];
   const raw = {};
-  const context = await createQaContext(
-    await browser.get(),
-    { ...viewportContextOptions(profile, devices), bypassCSP: true },
-    config,
-  );
+  const context = await createQaContext(await browser.get(), { ...viewportContextOptions(profile, devices) }, config);
   const page = await context.newPage();
   const signals = await attachSignals(
     page,
@@ -191,7 +189,7 @@ function walkOptions(engine, options) {
 
 /** A keyboard user's desktop browser at a given window size (zoomed or narrow): no touch, desktop UA. */
 function keyboardContextOptions(size) {
-  return { viewport: size, deviceScaleFactor: 1, isMobile: false, hasTouch: false, bypassCSP: true };
+  return { viewport: size, deviceScaleFactor: 1, isMobile: false, hasTouch: false };
 }
 
 async function withPage(browser, contextOptions, config, body) {
@@ -205,15 +203,31 @@ async function withPage(browser, contextOptions, config, body) {
 
 /** WCAG 1.4.12: clipping or overflow that appears only with increased text spacing. */
 async function checkTextSpacing(page, config) {
-  let style = null;
   return compareTextLayout(page, config, {
-    apply: async () => {
-      style = await page.addStyleTag({ content: TEXT_SPACING_CSS });
-    },
-    revert: () => style?.evaluate((node) => node.remove()),
+    apply: () => page.evaluate(adoptStyleSheet, TEXT_SPACING_CSS),
+    revert: () => page.evaluate(dropAdoptedStyleSheet),
     finding: (item) =>
       finding("a11y/text-spacing", `with WCAG text spacing, ${item.what}: ${item.target}`, { target: item.target }),
   });
+}
+
+/**
+ * Adds `css` as a constructed stylesheet. Runs in the page. The page's CSP
+ * stays in force (a <style> tag would need 'unsafe-inline'); constructed
+ * sheets are not subject to style-src.
+ */
+function adoptStyleSheet(css) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  window.__qaSweepAdoptedSheet = sheet;
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}
+
+/** Removes the sheet adoptStyleSheet added. Runs in the page. */
+function dropAdoptedStyleSheet() {
+  const sheet = window.__qaSweepAdoptedSheet;
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((adopted) => adopted !== sheet);
+  delete window.__qaSweepAdoptedSheet;
 }
 
 /**
@@ -402,7 +416,7 @@ async function checkMotion({ browser, url, profile, devices, config }) {
   return probe(names, () =>
     withPage(
       browser,
-      { ...viewportContextOptions(profile, devices), reducedMotion: "reduce", bypassCSP: true },
+      { ...viewportContextOptions(profile, devices), reducedMotion: "reduce" },
       config,
       async (page) => {
         await gotoAndSettle(page, url, config);
@@ -494,15 +508,10 @@ export function autoplayFindings(samples) {
  */
 async function checkDarkContrast({ browser, url, profile, devices, config }) {
   const targetsIn = (colorScheme) =>
-    withPage(
-      browser,
-      { ...viewportContextOptions(profile, devices), colorScheme, bypassCSP: true },
-      config,
-      async (page) => {
-        await gotoAndSettle(page, url, config);
-        return colorContrastTargets(page, config.a11y);
-      },
-    );
+    withPage(browser, { ...viewportContextOptions(profile, devices), colorScheme }, config, async (page) => {
+      await gotoAndSettle(page, url, config);
+      return colorContrastTargets(page, config.a11y);
+    });
   const light = await targetsIn("light");
   const dark = await targetsIn("dark");
   return darkOnlyContrast(light, dark);

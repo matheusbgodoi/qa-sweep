@@ -83,7 +83,13 @@ All notable changes to this project are documented here. The format follows
   closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
   under a fixed header, scaled hero images, labels split on purpose, a CSP violation
   reported twice, a stylesheet redirected to a CDN, tenants of shared hosting suffixes
-  (`*.vercel.app`, `*.github.io`, …) treated as first party.
+  (`*.vercel.app`, `*.github.io`, …) treated as first party, CSP violations inside a
+  third-party embed (a video, map, payment or chat widget runs under its vendor's policy),
+  WebKit's "Blocked by Content Security Policy." and report-only notices as console errors,
+  text spacing cutting an `aria-hidden` decorative mockup.
+- `a11y` keeps the page's CSP (it bypassed it): a script the policy forbids is no longer
+  fetched (analytics hits from a QA run) and the audited page is the one users get. Text
+  spacing applies its CSS as a constructed stylesheet, so it still runs under a strict CSP.
 
 ### Security
 

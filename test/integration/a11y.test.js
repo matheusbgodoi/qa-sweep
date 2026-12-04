@@ -217,15 +217,34 @@ describe("a11y check", () => {
 
   it("runs every probe under a strict CSP instead of failing the row (D16)", async () => {
     const config = configFor({
+      engines: ["chromium", "webkit"],
       routes: ["/a11y/csp-strict"],
       a11y: { textSpacing: true, keyboard: true, reflow: true },
     });
     const findings = await a11yFindings(config);
     assert.deepEqual(ofRule(findings, "run/failed"), []);
-    assert.deepEqual(ofRule(findings, "a11y/probe-failed"), []);
+    assert.deepEqual(ofRule(findings, "a11y/probe-failed"), [], describeAll(findings));
+    assert.deepEqual(ofRule(findings, "a11y/axe-failed"), [], describeAll(findings));
     assert.deepEqual(
-      ofRule(findings, "a11y/text-spacing").map((f) => f.target),
-      ["div.tight"],
+      ofRule(findings, "a11y/text-spacing").map((f) => `${f.engine} ${f.target}`),
+      ["chromium div.tight", "webkit div.tight"],
+    );
+  });
+
+  it("keeps the page's CSP: a script the policy forbids is never requested", async () => {
+    await fetch(`${server.baseUrl}/foundation/hits?reset`);
+    const config = configFor({
+      engines: ["chromium", "webkit"],
+      routes: ["/a11y/csp-blocks-vendor"],
+      a11y: { textSpacing: true, keyboard: true, reflow: true, reducedMotion: true, darkMode: true },
+    });
+    const findings = await a11yFindings(config);
+    const { altSeen } = await (await fetch(`${server.baseUrl}/foundation/hits`)).json();
+    assert.deepEqual(altSeen, [], "the alt origin received a request the page's CSP forbids");
+    assert.deepEqual(
+      findings.filter((f) => f.rule.startsWith("page/")),
+      [],
+      "the CSP block is security/csp-blocked in layout, not a console error here",
     );
   });
 
@@ -325,6 +344,16 @@ describe("a11y check", () => {
 
   it("does not judge text spacing on invisible text", async () => {
     const config = configFor({ routes: ["/a11y/invisible-layers"], a11y: { textSpacing: true } });
+    const findings = await a11yFindings(config);
+    assert.deepEqual(ofRule(findings, "a11y/text-spacing"), [], describeAll(findings));
+  });
+
+  it("does not judge text spacing inside an aria-hidden decorative mockup", async () => {
+    const config = configFor({
+      engines: ["chromium", "webkit"],
+      routes: ["/a11y/decorative-mockup"],
+      a11y: { textSpacing: true },
+    });
     const findings = await a11yFindings(config);
     assert.deepEqual(ofRule(findings, "a11y/text-spacing"), [], describeAll(findings));
   });
