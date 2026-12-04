@@ -30,7 +30,9 @@ describe("cli", () => {
     assert.match(out.lines.join(), /qa-sweep install/);
     const version = capture();
     assert.equal(await main(["--version"], version), 0);
-    assert.match(version.lines[0], /^\d+\.\d+\.\d+$/);
+    assert.match(version.lines[0], /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"));
+    assert.equal(version.lines[0], pkg.version);
   });
 
   it("exits 2 on unknown commands and bad flags", async () => {

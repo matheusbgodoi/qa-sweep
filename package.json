@@ -1,7 +1,7 @@
 {
   "name": "qa-sweep",
-  "version": "1.0.0",
-  "description": "Evidence-first QA for web apps in real browsers: responsive layout across phone, tablet and desktop in Chromium and WebKit, interaction states, accessibility (axe-core WCAG 2.2 + probes axe cannot do), Core Web Vitals, SEO, security headers, broken links, visual regression and content diffs \u2014 with HTML, JUnit, SARIF and GitHub reports, plus a portable QA skill for Claude Code, Codex, Gemini, Cursor, Antigravity and any agent that reads SKILL.md.",
+  "version": "1.1.0-dev.0",
+  "description": "Evidence-first QA for web apps in real browsers: responsive layout across phone, tablet and desktop in Chromium and WebKit, interaction states, accessibility (axe-core WCAG 2.2 + probes axe cannot do), Core Web Vitals, SEO, security headers, broken links, visual regression and content diffs — with HTML, JUnit, SARIF and GitHub reports, plus a portable QA skill for Claude Code, Codex, Gemini, Cursor, Antigravity and any agent that reads SKILL.md.",
   "keywords": [
     "qa",
     "testing",
