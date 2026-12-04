@@ -6,7 +6,7 @@
  * It records what pure Node code later turns into metrics and findings:
  * largest-contentful-paint (with the element), first-contentful-paint, long
  * tasks, layout shifts without recent input (with their sources), the first
- * scroll and the first trusted input. Shift sources are described by a
+ * scroll and the first trusted input (until endShifts() is called). Shift sources are described by a
  * selector path WITHOUT page text: findings must never echo what a page says.
  */
 export function installVitalsObserver() {
@@ -14,7 +14,15 @@ export function installVitalsObserver() {
   const MAX_SHIFTS = 100;
   const CONTROL = "a[href], button, input, select, textarea, [role=button], [role=tab], [role=link]";
   const LANDMARK = new Set(["main", "header", "footer", "nav", "aside", "form", "dialog"]);
-  const state = { lcp: null, fcp: 0, longTasks: [], shifts: [], firstScrollAt: null, firstInputAt: null };
+  const state = {
+    lcp: null,
+    fcp: 0,
+    longTasks: [],
+    shifts: [],
+    shiftsEndAt: null,
+    firstScrollAt: null,
+    firstInputAt: null,
+  };
 
   const selectorOf = (node) => {
     const start = node?.nodeType === 1 ? node : node?.parentElement;
@@ -84,6 +92,7 @@ export function installVitalsObserver() {
   observe("longtask", (entry) => state.longTasks.push({ start: entry.startTime, duration: entry.duration }));
   observe("layout-shift", (entry) => {
     if (entry.hadRecentInput || state.shifts.length >= MAX_SHIFTS) return;
+    if (state.shiftsEndAt !== null && entry.startTime >= state.shiftsEndAt) return;
     const sources = (entry.sources ?? []).map(describeSource).filter(Boolean);
     state.shifts.push({ time: entry.startTime, value: entry.value, sources });
   });
@@ -155,6 +164,14 @@ export function installVitalsObserver() {
         preconnects: preconnects(),
       }),
       shifts: () => ({ shifts: state.shifts, firstScrollAt: state.firstScrollAt, firstInputAt: state.firstInputAt }),
+      /**
+       * Stops recording shifts from now on: what qa-sweep does next (an emulated
+       * keyboard, Escape) stands in for user input and must not read as a shift
+       * "without user input". The first call wins.
+       */
+      endShifts: () => {
+        state.shiftsEndAt ??= performance.now();
+      },
     },
   });
 }

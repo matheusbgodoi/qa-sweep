@@ -223,6 +223,7 @@ async function auditOne({ browser, engine, scenario, mocks, profile, firstProfil
           )
         : null;
     await takeScreenshot(page, config, scenario, engine, profile, result);
+    await endShiftRecording(page);
     if (opened?.layer && scenario.escapeCloses !== false)
       await checkEscape(page, opened, steps.trigger, scenario, result);
     const wentOffline = (scenario.steps ?? []).some((step) => step.offline === true);
@@ -257,9 +258,20 @@ async function auditOpenedState(
   result.skeleton ??= await measureSkeleton(page, network, layer, config);
   result.measurement = await page.evaluate(measureLayer, { layer, ...probeOptions });
   if (scenario.a11y !== false && config.checks.includes("a11y")) result.axe = await axeInLayer(page, layer, config);
-  if (layer && keyboardMode && result.measurement.hasTextField)
+  if (layer && keyboardMode && result.measurement.hasTextField) {
+    await endShiftRecording(page);
     Object.assign(result, await keyboardPass(page, layer, scenario, keyboardMode, probeOptions));
+  }
   return opened;
+}
+
+/**
+ * The layout-shift signal judges what the page does after the steps; the
+ * emulated keyboard and the Escape press that follow are qa-sweep's own
+ * actions (a real keyboard opens after a tap), so shifts stop counting here.
+ */
+function endShiftRecording(page) {
+  return page.evaluate(() => window.__qaSweepVitals?.endShifts()).catch(() => {});
 }
 
 /**

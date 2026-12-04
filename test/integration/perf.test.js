@@ -189,19 +189,29 @@ describe("layout-shift signal (G99)", () => {
     assert.equal(byRule(rows, "perf/shift-moved-control")[0]?.target, "main > p:nth-of-type(2) > button.buy");
   });
 
-  it("does not report the keyboard-resize and Escape steps of a dialog scenario", async () => {
-    const config = configFor({
-      checks: ["states"],
-      states: [{ name: "settings", route: "/dialog", steps: [{ click: { text: "Open settings" } }] }],
-      profiles: { states: [PHONE] },
+  // states opens a keyboard only when the layer has a text field, so the sheet fixture with a
+  // note field (it follows visualViewport, so it really moves) replaces /dialog. The default is
+  // the iOS visual-viewport keyboard (raw.keyboardReach); the Android-style viewport resize
+  // (raw.withKeyboard) needs keyboard: "layout-viewport". Both, and Escape, must stay silent.
+  for (const [keyboard, ran] of [
+    ["layout-viewport", "withKeyboard"],
+    ["visual-viewport", "keyboardReach"],
+  ])
+    it(`does not report the ${keyboard} keyboard and Escape steps of a dialog scenario`, async () => {
+      const config = configFor({
+        checks: ["states"],
+        states: [
+          { name: "note", route: "/states/ios-sheet-fixed", keyboard, steps: [{ click: { text: "Add note" } }] },
+        ],
+        profiles: { states: [PHONE] },
+      });
+      await runStates(config, { log: silent });
+      const rows = readJson(config, "states-chromium");
+      assert.ok(rows[0].raw[ran], `the ${keyboard} keyboard pass ran`);
+      assert.deepEqual(byRule(rows, "states/not-triggered"), []);
+      assert.deepEqual(
+        findingsOf(rows).filter((f) => f.rule.startsWith("perf/")),
+        [],
+      );
     });
-    await runStates(config, { log: silent });
-    const rows = readJson(config, "states-chromium");
-    assert.ok(rows[0].raw.withKeyboard, "the keyboard resize ran");
-    assert.deepEqual(byRule(rows, "states/not-triggered"), []);
-    assert.deepEqual(
-      findingsOf(rows).filter((f) => f.rule.startsWith("perf/")),
-      [],
-    );
-  });
 });
