@@ -105,7 +105,7 @@ describe("layout: planted defects", () => {
   });
 
   it("reports a clip on a long page even between the scroll stops", async () => {
-    const rows = await sweep(["/layout/clipped-between-stops"]);
+    const rows = await sweep(["/layout/clipped-between-stops"], { engines: ["chromium", "webkit"] });
     // Phones only: clipped-by-parent judges content that reaches past the viewport, as on a 375 px screen.
     const phones = rows.filter((r) => [PHONE.name, WEBKIT_PHONE].includes(r.profile));
     assert.equal(phones.length, 2);
