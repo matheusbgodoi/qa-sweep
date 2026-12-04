@@ -149,6 +149,8 @@ describe("origin-scoped auth", () => {
       routes: ["/"],
       auth: { httpCredentials: FIXTURE_BASIC_AUTH },
       redirects: [{ path: "/", status: 200 }],
+      // /protected/* serves one page for every path (a soft 404 by design of the fixture).
+      seo: { soft404: false },
       ...overrides,
     });
 

@@ -29,7 +29,6 @@ const KNOWN_UNTESTED = Object.freeze([
   "a11y/axe-incomplete",
   "perf/fcp",
   "links/mixed-content",
-  "seo/sitemap",
   "security/cookie-flags",
   "security/source-map",
   "visual/size-changed",
