@@ -24,6 +24,9 @@ export class InterruptedError extends Error {
 /** True once SIGINT or SIGTERM arrived. */
 export const isInterrupted = () => interruptedBy !== null;
 
+/** 128 + the signal number once SIGINT or SIGTERM arrived (130 / 143), else null. */
+export const interruptExitCode = () => (interruptedBy ? SIGNAL_EXIT_CODES[interruptedBy] : null);
+
 /**
  * Registers a close function to run when the run is interrupted.
  *

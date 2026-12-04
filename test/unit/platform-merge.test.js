@@ -121,4 +121,14 @@ describe("qa-sweep merge", () => {
       assert.doesNotMatch(output.text(), /\n\s+at /);
     }
   });
+
+  it("is a setup error (exit 2), not a qa-sweep bug, when --out cannot be written", async () => {
+    const one = slice([row("/")], ["/"]);
+    const file = join(mkdtempSync(join(tmpdir(), "qa-sweep-file-")), "a-file");
+    writeFileSync(file, "");
+    const output = capture();
+    assert.equal(await main(["merge", one, "--out", join(file, "merged")], { ...output, env: {} }), 2);
+    assert.match(output.text(), /Cannot write the report to .*a-file\/merged.*Choose another --out/);
+    assert.doesNotMatch(output.text(), /qa-sweep bug/);
+  });
 });

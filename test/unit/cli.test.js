@@ -164,7 +164,7 @@ describe("setup errors", () => {
     const discover = capture();
     const target = join(file, "routes.json");
     assert.equal(await main(["discover", "http://127.0.0.1:9", "--write", target], discover), 2);
-    assert.match(discover.lines.join("\n"), /Cannot write .*a-file\/routes\.json/);
+    assert.match(discover.lines.join("\n"), /Cannot write .*a-file\/routes\.json.*Choose another --write\./);
   });
 
   it("prints a missing browser as a one-line fix with exit code 2, not a stack trace", async () => {

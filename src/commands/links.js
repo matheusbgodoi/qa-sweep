@@ -63,7 +63,7 @@ export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
  * @param {{ log?: (line: string) => void, write?: string, fetchImpl?: typeof fetch }} [io]
  */
 export async function runDiscover(config, { log = console.log, write, fetchImpl = fetch } = {}) {
-  if (write) assertWritableFile(write);
+  if (write) assertWritableFile(write, "--write");
   await assertServerReachable(config.baseUrl, fetchImpl, config);
   const crawl = await crawlSite(config, { log, appFetch: createAppFetch(config, { fetchImpl }), collectOnly: true });
   const audited = (page) => page.reportable && !page.failure && !(page.screen && !page.screen.audited);

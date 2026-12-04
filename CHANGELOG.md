@@ -70,7 +70,10 @@ All notable changes to this project are documented here. The format follows
   WebKit still requests a redirecting local document twice while
   `stripUpgradeInsecureRequests` is on (documented).
 - SIGINT / SIGTERM stop a run (exit 130 / 143). Before, Playwright closed the browser,
-  qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it.
+  qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it. The
+  interrupted run prints one line, not an "internal error … qa-sweep bug" banner.
+- An unwritable `merge --out` is a setup error (exit 2), and `discover --write` names the
+  right option when its file cannot be written.
 - A first route that does not load no longer aborts the run as an internal error; a broken
   `.mjs` config is a config error (exit 2).
 - `states/tap-target` applies the same WCAG 2.5.8 spacing and in-sentence exceptions as

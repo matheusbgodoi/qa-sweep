@@ -14,26 +14,31 @@ import { SetupError } from "./browser.js";
  * @throws {SetupError}
  */
 export function assertWritableDir(dir) {
-  const probe = join(dir, `.qa-sweep-write-test-${process.pid}`);
-  try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(probe, "");
-    rmSync(probe, { force: true });
-  } catch (error) {
-    throw new SetupError(`Cannot write the report to ${dir} (${error.code ?? error.message}). Choose another --out.`);
-  }
+  const problem = writeProblem(dir);
+  if (problem) throw new SetupError(`Cannot write the report to ${dir} (${problem}). Choose another --out.`);
 }
 
 /**
  * The folder `file` goes in exists (or can be created) and accepts files.
  *
  * @param {string} file
+ * @param {string} option the flag that named it, e.g. "--write"
  * @throws {SetupError}
  */
-export function assertWritableFile(file) {
+export function assertWritableFile(file, option) {
+  const problem = writeProblem(dirname(file));
+  if (problem) throw new SetupError(`Cannot write ${file} (${problem}). Choose another ${option}.`);
+}
+
+/** Why files cannot be written in `dir` (an error code), or null when they can. */
+function writeProblem(dir) {
+  const probe = join(dir, `.qa-sweep-write-test-${process.pid}`);
   try {
-    assertWritableDir(dirname(file));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(probe, "");
+    rmSync(probe, { force: true });
+    return null;
   } catch (error) {
-    throw new SetupError(`Cannot write ${file}: ${error.message.replace(/^Cannot write the report to /, "")}`);
+    return error.code ?? error.message;
   }
 }

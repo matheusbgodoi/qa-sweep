@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { mergeConfig } from "../lib/config.js";
+import { assertWritableDir } from "../lib/output-paths.js";
 import { countFindings, createRun, finalizeRun, renderSectionMarkdown, rowKey } from "../lib/report.js";
 import { UsageError } from "../lib/usage-error.js";
 
@@ -33,6 +34,7 @@ export function runMerge({
   const inputs = dirs.map((dir) => readResults(resolve(cwd, dir)));
   if (inputs.some((input) => input.dir === outDir))
     throw new UsageError(`--out ${outDir} is one of the inputs; choose another folder.`);
+  assertWritableDir(outDir);
   const baseUrls = new Set(inputs.map((input) => input.results.baseUrl));
   if (baseUrls.size > 1) throw new UsageError(`Cannot merge runs of different sites: ${[...baseUrls].join(", ")}`);
 

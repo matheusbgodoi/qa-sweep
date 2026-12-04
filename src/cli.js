@@ -19,6 +19,7 @@ import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
 import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
+import { interruptExitCode } from "./lib/interrupt.js";
 import { assertWritableDir } from "./lib/output-paths.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
@@ -246,15 +247,20 @@ export async function main(
 const EXPECTED_ERRORS = [ConfigError, SetupError, UsageError];
 
 /**
- * Maps an error to the exit-code contract: usage, config and setup problems
- * print their message and exit 2; anything else is a bug in qa-sweep: one
- * line plus where to report it (the stack only with QA_SWEEP_DEBUG=1), exit 3.
+ * Maps an error to the exit-code contract: after SIGINT / SIGTERM every error
+ * is the interrupt's consequence (InterruptedError, a Playwright call cut
+ * short by the closing browsers): nothing more is printed, exit 130 / 143.
+ * Usage, config and setup problems print their message and exit 2; anything
+ * else is a bug in qa-sweep: one line plus where to report it (the stack only
+ * with QA_SWEEP_DEBUG=1), exit 3.
  *
  * @param {unknown} error
  * @param {{ log: (line: string) => void, env: Record<string, string | undefined> }} io
  * @returns {number}
  */
 export function handleCliError(error, { log, env }) {
+  const interrupted = interruptExitCode();
+  if (interrupted !== null) return interrupted;
   if (EXPECTED_ERRORS.some((ErrorClass) => error instanceof ErrorClass)) {
     log(/** @type {Error} */ (error).message);
     return 2;
