@@ -40,6 +40,19 @@ export function defineConfig(config) {
   return config;
 }
 
+/** Imports a .mjs/.js config; a module that does not load is a config problem (exit 2), not a qa-sweep bug. */
+async function importConfigModule(file) {
+  try {
+    return await import(pathToFileURL(file).href);
+  } catch (error) {
+    const missingQaSweep = error?.code === "ERR_MODULE_NOT_FOUND" && /'qa-sweep'/.test(String(error.message));
+    const hint = missingQaSweep
+      ? " Add qa-sweep as a devDependency of the project (the GitHub Action installs it in an isolated prefix), or use qa-sweep.config.json with its $schema."
+      : "";
+    throw new ConfigError(`${file} could not be loaded: ${String(error?.message ?? error).split("\n")[0]}.${hint}`);
+  }
+}
+
 /**
  * Loads the config file (JSON, or an ES module exporting the object) and
  * returns it validated and defaulted, with non-fatal warnings (deprecated rule
@@ -56,7 +69,7 @@ export async function loadConfig({ cwd = process.cwd(), path, env = process.env 
   }
   let raw;
   if (/\.(mjs|js|cjs)$/.test(file)) {
-    const module = await import(pathToFileURL(file).href);
+    const module = await importConfigModule(file);
     raw = module.default ?? module.config;
   } else {
     try {

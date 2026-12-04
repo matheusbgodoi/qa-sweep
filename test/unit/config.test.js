@@ -124,6 +124,35 @@ describe("loadConfig", () => {
     assert.match(source, /qa-sweep\.config\.mjs$/);
     assert.deepEqual(config.routes, ["/", "/about"]);
   });
+
+  it("explains an ES module config that does not load (a config problem, exit 2, not a qa-sweep bug)", async () => {
+    const broken = mkdtempSync(join(tmpdir(), "qa-sweep-"));
+    writeFileSync(join(broken, "qa-sweep.config.mjs"), 'export default { baseUrl: "http://x" \n');
+    await assert.rejects(
+      loadConfig({ cwd: broken }),
+      (error) =>
+        error instanceof ConfigError &&
+        /qa-sweep\.config\.mjs could not be loaded: .*SyntaxError|Unexpected/.test(error.message),
+    );
+    const missing = mkdtempSync(join(tmpdir(), "qa-sweep-"));
+    writeFileSync(join(missing, "qa-sweep.config.mjs"), 'import "./nope.js";\nexport default {};\n');
+    await assert.rejects(
+      loadConfig({ cwd: missing }),
+      (error) => error instanceof ConfigError && /nope\.js/.test(error.message),
+    );
+  });
+
+  it("says how to fix a config that imports qa-sweep where it is not installed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qa-sweep-"));
+    writeFileSync(
+      join(dir, "qa-sweep.config.mjs"),
+      'import { defineConfig } from "qa-sweep";\nexport default defineConfig({});\n',
+    );
+    await assert.rejects(
+      loadConfig({ cwd: dir }),
+      (error) => error instanceof ConfigError && /devDependency/.test(error.message),
+    );
+  });
 });
 
 function captureError(fn) {
