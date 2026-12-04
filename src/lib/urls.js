@@ -6,7 +6,11 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
-/** Public suffixes with two labels, so `shop.example.co.uk` and `cdn.example.co.uk` are one site. */
+/**
+ * Public suffixes with two labels, so `shop.example.co.uk` and `cdn.example.co.uk`
+ * are one site, plus the shared hosting suffixes of the Public Suffix List's
+ * private section, so `other.vercel.app` is not `mine.vercel.app`.
+ */
 const MULTI_LABEL_SUFFIXES = new Set([
   "co.uk",
   "org.uk",
@@ -33,6 +37,20 @@ const MULTI_LABEL_SUFFIXES = new Set([
   "com.sg",
   "com.hk",
   "co.il",
+  "vercel.app",
+  "netlify.app",
+  "github.io",
+  "pages.dev",
+  "workers.dev",
+  "cloudfront.net",
+  "herokuapp.com",
+  "web.app",
+  "firebaseapp.com",
+  "onrender.com",
+  "fly.dev",
+  "azurewebsites.net",
+  "appspot.com",
+  "amplifyapp.com",
 ]);
 
 /** @param {string} url @returns {string | null} the URL's origin, or null when it does not parse */
@@ -170,8 +188,9 @@ function isMappedPrivateIpv4(host) {
 
 /**
  * Same registrable domain as `baseUrl` (eTLD+1 with a small built-in list of
- * two-label suffixes), or an origin listed in `extraOrigins`. IP hosts and
- * single-label hosts are their own site.
+ * two-label and shared-hosting suffixes, not the full Public Suffix List), or
+ * an origin listed in `extraOrigins`. IP hosts and single-label hosts are
+ * their own site.
  *
  * @param {string} url
  * @param {string} baseUrl

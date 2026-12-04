@@ -111,6 +111,25 @@ describe("isFirstParty", () => {
     assert.equal(isFirstParty("http://localhost:4000/a.js", "http://127.0.0.1:4000"), false);
   });
 
+  it("treats tenants of shared hosting suffixes as different sites", () => {
+    for (const suffix of [
+      "vercel.app",
+      "netlify.app",
+      "github.io",
+      "pages.dev",
+      "workers.dev",
+      "cloudfront.net",
+      "herokuapp.com",
+      "web.app",
+      "firebaseapp.com",
+      "onrender.com",
+      "fly.dev",
+    ]) {
+      assert.equal(isFirstParty(`https://other.${suffix}/x.js`, `https://mine.${suffix}`), false, suffix);
+      assert.equal(isFirstParty(`https://cdn.mine.${suffix}/x.js`, `https://mine.${suffix}`), true, suffix);
+    }
+  });
+
   it("accepts origins listed in extraOrigins", () => {
     assert.equal(isFirstParty("https://api.vendor.io/v1", "https://example.com", ["https://api.vendor.io"]), true);
     assert.equal(isFirstParty("garbage", "https://example.com"), false);
