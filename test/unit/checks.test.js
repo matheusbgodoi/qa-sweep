@@ -3,9 +3,11 @@ import { describe, it } from "node:test";
 import { PNG } from "pngjs";
 import { normalizeHref, readSitemap } from "../../src/commands/links.js";
 import { perfFindings, summarize } from "../../src/commands/perf.js";
-import { cookieFindings, headerFindings } from "../../src/commands/security.js";
 import { blocksEverything, seoFindings } from "../../src/commands/seo.js";
 import { compareImages, imagesDiffer } from "../../src/lib/image-diff.js";
+import { cookieFindings } from "../../src/security/cookies.js";
+import { cspFindings } from "../../src/security/csp.js";
+import { headerFindings } from "../../src/security/headers.js";
 
 const rules = (findings) => findings.map((f) => f.rule);
 const budgets = { lcpMs: 2500, cls: 0.1, tbtMs: 200, fcpMs: 1800, pageWeightKb: null };
@@ -117,34 +119,40 @@ describe("security", () => {
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin",
   };
+  // Header values are judged in src/security/headers.js, the CSP in src/security/csp.js.
+  const responseFindings = (headers, https) => [
+    ...headerFindings(headers, { https, interactive: true }),
+    ...cspFindings({ header: headers["content-security-policy"] }),
+  ];
 
   it("accepts a hardened response", () => {
-    assert.deepEqual(headerFindings(strong, true), []);
+    assert.deepEqual(responseFindings(strong, true), []);
   });
 
   it("reports each missing header, and HSTS only over HTTPS", () => {
-    assert.deepEqual(rules(headerFindings({}, true)), [
-      "security/hsts",
-      "security/csp",
+    assert.deepEqual(rules(responseFindings({}, true)).sort(), [
       "security/content-type-options",
+      "security/csp",
       "security/frame-options",
+      "security/hsts",
       "security/referrer-policy",
     ]);
-    assert.ok(!rules(headerFindings({}, false)).includes("security/hsts"));
+    assert.ok(!rules(responseFindings({}, false)).includes("security/hsts"));
   });
 
   it("accepts X-Frame-Options instead of frame-ancestors", () => {
     const headers = { ...strong, "content-security-policy": "default-src 'self'", "x-frame-options": "DENY" };
-    assert.deepEqual(headerFindings(headers, true), []);
+    assert.deepEqual(responseFindings(headers, true), []);
   });
 
   it("checks cookie flags, HttpOnly only for session-like names", () => {
+    const set = (cookie) => ({ url: "https://app.test/", cookie: { maxAge: null, expires: null, ...cookie } });
     const findings = cookieFindings(
       [
-        { name: "session_id", secure: false, httpOnly: false, sameSite: "None" },
-        { name: "theme", secure: true, httpOnly: false, sameSite: "Lax" },
+        set({ name: "session_id", secure: false, httpOnly: false, sameSite: "None" }),
+        set({ name: "theme", secure: true, httpOnly: false, sameSite: "Lax" }),
       ],
-      true,
+      { https: true },
     );
     assert.equal(findings.length, 1);
     assert.match(findings[0].message, /no Secure, no HttpOnly, SameSite=None without Secure/);

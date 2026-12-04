@@ -126,7 +126,7 @@ describe("failed-requests signal", () => {
 });
 
 describe("signal registry", () => {
-  it("lists every signal in order, stubs disabled", () => {
+  it("lists every signal in order, stubs disabled (csp-violations is implemented and on by default)", () => {
     assert.deepEqual(
       PAGE_SIGNALS.map((s) => s.name),
       ["console", "failed-requests", "csp-violations", "raw-values", "layout-shift"],
@@ -134,7 +134,7 @@ describe("signal registry", () => {
     const config = mergeConfig({});
     assert.deepEqual(
       PAGE_SIGNALS.filter((s) => s.enabled(config)).map((s) => s.name),
-      ["console", "failed-requests"],
+      ["console", "failed-requests", "csp-violations"],
     );
   });
 });

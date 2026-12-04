@@ -1,0 +1,102 @@
+/**
+ * Secrets in shipped JavaScript (G38, G123). Every value here is SYNTHETIC
+ * and assembled at runtime from fragments, so the repository never contains
+ * a string that looks like a real credential.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { redact, scanForSecrets, secretFinding } from "../../src/security/secrets.js";
+
+const join = (...parts) => parts.join("");
+const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwt = (payload) =>
+  `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url(payload)}.${join("s1gnatureS1gnature", "Xy_Z-0")}`;
+
+/** provider → a synthetic value that must be found. */
+const POSITIVES = {
+  "Stripe live secret key": join("sk_", "live_", "0123456789abcdef0123456789abcdef"),
+  "Stripe test secret key": join("sk_", "test_", "0123456789abcdef0123456789abcdef"),
+  "GitHub token": join("ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+  "Slack token": join("xoxb-", "123456789012-1234567890123-", "AbCdEfGhIjKlMnOpQrStUvWx"),
+  "Slack webhook": join("https://hooks.slack.com/services/", "T0123ABCD/B0123ABCD/", "AbCdEfGhIjKlMnOpQrStUvWx"),
+  "private key": join(
+    "-----BEGIN ",
+    "PRIVATE KEY-----\\n",
+    "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7",
+    "q8vR2mN5tW1xY4bC7dF0gH3jK6lP9sQ2",
+  ),
+  "Anthropic API key": join(
+    "sk-ant-",
+    "api03-",
+    "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3",
+    "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3",
+    "Ab1Cd2Ef3Gh4",
+  ),
+  "OpenAI API key": join("sk-", "proj-", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3Ab1Cd2Ef"),
+  "SendGrid API key": join("SG", ".", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7O", ".", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3Ab1C"),
+  "npm token": join("npm_", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2"),
+  "Supabase service_role JWT": jwt({ iss: "supabase", role: "service_role" }),
+};
+
+describe("secret patterns", () => {
+  for (const [provider, value] of Object.entries(POSITIVES))
+    it(`finds a ${provider} in minified code`, () => {
+      const text = `!function(){var e="${value}",t=e+1;window.cfg={k:e}}();`;
+      const hits = scanForSecrets(text, "https://app.test/assets/index-abc.js");
+      assert.deepEqual(
+        hits.map((h) => h.provider),
+        [provider],
+      );
+      assert.equal(hits[0].offset, text.indexOf(value));
+      assert.equal(hits[0].length, value.length);
+    });
+
+  it("grades by risk: live keys error, test keys info, user-scoped GitHub tokens are named as such", () => {
+    const severityOf = (value) => scanForSecrets(`"${value}"`, "f")[0].severity;
+    assert.equal(severityOf(POSITIVES["Stripe live secret key"]), "error");
+    assert.equal(severityOf(POSITIVES["Stripe test secret key"]), "info");
+    const [user] = scanForSecrets(`"${join("gho_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8")}"`, "f");
+    assert.equal(user.note, "user-scoped token");
+  });
+
+  it("raises an AWS key id to error only with a secret access key nearby", () => {
+    const keyId = join("AKIA", "Q3EGRTVZJ4XNMBWP");
+    const secret = join("Zq8vR2mN5t", "W1xY4bC7dF", "0gH3jK6lP9", "sQ2uV5wX8y");
+    assert.equal(scanForSecrets(`{id:"${keyId}"}`, "f")[0].severity, "warning");
+    assert.equal(scanForSecrets(`{id:"${keyId}",secret:"${secret}"}`, "f")[0].severity, "error");
+  });
+
+  it("ignores placeholders, the public anon JWT and bare PEM markers in crypto libraries", () => {
+    const quiet = [
+      join("sk_", "live_", "xxxxxxxxxxxxxxxxxxxxxxxx"),
+      join("AKIA", "IOSFODNN7", "EXAMPLE"),
+      join("ghp_", "a".repeat(36)),
+      join("sk_", "live_", "your_key_goes_here_000000000"),
+      jwt({ iss: "supabase", role: "anon" }),
+      'var PEM="-----BEGIN RSA PRIVATE KEY-----";',
+      "npm_install_dependencies_for_the_project_now",
+    ];
+    for (const text of quiet) assert.deepEqual(scanForSecrets(text, "f"), [], text);
+  });
+});
+
+describe("redaction", () => {
+  it("keeps 4 + 4 characters", () => {
+    assert.equal(redact(join("sk_", "live_", "0123456789abcdefWXYZ")), "sk_l…WXYZ");
+  });
+
+  it("never lets a secret value reach a finding (serialised, as every reporter sees it)", () => {
+    const bundle = Object.values(POSITIVES)
+      .map((value, i) => `var k${i}="${value}";`)
+      .join("\n");
+    const findings = scanForSecrets(bundle, "https://app.test/assets/app.js").map(secretFinding);
+    assert.equal(findings.length, Object.keys(POSITIVES).length);
+    const serialised = JSON.stringify(findings);
+    for (const value of Object.values(POSITIVES)) {
+      assert.ok(!serialised.includes(value), `leaked ${redact(value)}`);
+      assert.ok(!serialised.includes(value.slice(4, -4)), `leaked the middle of ${redact(value)}`);
+    }
+    assert.ok(findings.every((f) => f.rule === "security/secret-in-bundle"));
+    assert.match(findings[0].message, /rotate it/);
+  });
+});
