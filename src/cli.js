@@ -9,6 +9,7 @@ import { runInstall, runUninstall } from "./commands/install.js";
 import { runLayout } from "./commands/layout.js";
 import { runDiscover, runLinks } from "./commands/links.js";
 import { CONFIG_SOURCE, runLogin } from "./commands/login.js";
+import { runMerge } from "./commands/merge.js";
 import { runPerf } from "./commands/perf.js";
 import { runRedirects } from "./commands/redirects.js";
 import { runSecurity } from "./commands/security.js";
@@ -39,6 +40,8 @@ Setup
                                                --scripted); saves cookies for authenticated sweeps
   qa-sweep discover [url] [--write routes.json] list routes from sitemap.xml + crawl
   qa-sweep rules                               list every rule id with its default severity
+  qa-sweep merge <dir…> --out <dir>            combine sliced runs (each with its own --out) into one
+                                               report: rows dedupe per screen, coverage is recomputed
 
 Checks (each writes Markdown, JSON and the run-wide HTML/JUnit/SARIF reports)
   qa-sweep layout [url]                        routes × device profiles: overflow, tap targets, iOS zoom,
@@ -72,7 +75,10 @@ Options
       --no-screenshots        measure only (much faster on re-checks)
       --screenshot-format <f> png | jpeg (layout and states screenshots)
       --update                visual: accept the current screenshots as baselines
-      --summary               one console line per section instead of every finding
+      --summary               compact console: totals per rule, worst findings, every NOT audited
+                              screen and the report paths (default when stdout is not a terminal,
+                              or with QA_SWEEP_SUMMARY=1)
+      --full                  print every finding (also QA_SWEEP_SUMMARY=0)
       --expand                layout: open disclosure widgets before measuring
       --widths <from-to:step> layout: measure every width in the range, e.g. 320-1600:20
       --scroll-stops <list>   layout: scroll positions measured, e.g. 0,0.5,1
@@ -105,6 +111,7 @@ const OPTIONS = {
   "screenshot-format": { type: "string" },
   update: { type: "boolean" },
   summary: { type: "boolean" },
+  full: { type: "boolean" },
   expand: { type: "boolean" },
   widths: { type: "string" },
   "scroll-stops": { type: "string" },
@@ -146,10 +153,13 @@ const CHECK_RUNNERS = {
 
 /**
  * @param {string[]} argv arguments after the executable
- * @param {{ log?: (line: string) => void, cwd?: string, env?: Record<string, string | undefined> }} [io]
+ * @param {{ log?: (line: string) => void, cwd?: string, env?: Record<string, string | undefined>, stdoutIsTTY?: boolean }} [io]
  * @returns {Promise<number>} exit code
  */
-export async function main(argv, { log = console.log, cwd = process.cwd(), env = process.env } = {}) {
+export async function main(
+  argv,
+  { log = console.log, cwd = process.cwd(), env = process.env, stdoutIsTTY = Boolean(process.stdout.isTTY) } = {},
+) {
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -168,8 +178,9 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
     return values.help ? 0 : 2;
   }
 
-  const config = async () => {
-    const built = await buildConfig(values, args[0], cwd, env);
+  const config = async (url = args[0]) => {
+    const built = await buildConfig(values, url, cwd, env);
+    built.consoleOutput = consoleOutputFor(values, env, built.consoleOutput, stdoutIsTTY);
     for (const warning of built[CLI_SCOPE].warnings) log(`! config: ${warning}`);
     return built;
   };
@@ -185,6 +196,17 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
         return installBrowsers(args.length ? args : ["chromium", "webkit"], { withDeps: values["with-deps"] });
       case "rules":
         return printRules(log);
+      case "merge":
+        return runMerge({
+          dirs: args,
+          out: values.out,
+          failOn: values["fail-on"],
+          reporters: values.reporter ? list(values.reporter) : undefined,
+          onlyNew: values["only-new"],
+          cwd,
+          log,
+          env,
+        });
       case "doctor":
         return await runDoctor(await config(), { log });
       case "login": {
@@ -202,9 +224,7 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
           log("content-diff needs <baseline-url> <candidate-url>");
           return 2;
         }
-        const resolved = await buildConfig(values, undefined, cwd, env);
-        for (const warning of resolved[CLI_SCOPE].warnings) log(`! config: ${warning}`);
-        return await runContentDiff(resolved, { baselineUrl: args[0], candidateUrl: args[1], log });
+        return await runContentDiff(await config(undefined), { baselineUrl: args[0], candidateUrl: args[1], log });
       }
       case "all":
         return await runAll(await config(), { log, update: values.update, only: list(values.only) });
@@ -244,6 +264,24 @@ export function handleCliError(error, { log, env }) {
       (debug ? "" : " (rerun with QA_SWEEP_DEBUG=1 for the stack trace)."),
   );
   return 3;
+}
+
+/**
+ * "full" or "summary" console output: --full wins, then --summary or
+ * QA_SWEEP_SUMMARY=1/0, then a config that asks for summary; otherwise summary
+ * when stdout is not a terminal (agents, CI logs) and full on a terminal.
+ *
+ * @param {Record<string, any>} values parsed flags
+ * @param {Record<string, string | undefined>} env
+ * @param {"full"|"summary"} configured config.consoleOutput
+ * @param {boolean} stdoutIsTTY
+ */
+export function consoleOutputFor(values, env, configured, stdoutIsTTY) {
+  if (values.full) return "full";
+  if (values.summary || env.QA_SWEEP_SUMMARY === "1") return "summary";
+  if (env.QA_SWEEP_SUMMARY === "0") return "full";
+  if (configured === "summary") return "summary";
+  return stdoutIsTTY ? "full" : "summary";
 }
 
 /** Runs the configured checks into one run, so HTML/JUnit/SARIF cover everything. */

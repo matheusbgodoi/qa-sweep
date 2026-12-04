@@ -153,3 +153,31 @@ describe("login --scripted (G20)", () => {
     assert.match(out.text(), /auth\.login/);
   });
 });
+
+describe("merge of sliced runs (G12)", () => {
+  it("two layout slices with their own --out merge into one complete report", async () => {
+    const cwd = project({ extra: { routes: ["/clean", "/broken"] } });
+    for (const [route, out] of [
+      ["/clean", "slice-1"],
+      ["/broken", "slice-2"],
+    ])
+      await main(["layout", "--routes", route, "--out", out, "--fail-on", "never"], {
+        ...capture(),
+        cwd,
+        env: credentialsEnv,
+      });
+    const sliced = JSON.parse(readFileSync(join(cwd, "slice-1/results.json"), "utf8"));
+    assert.equal(sliced.coverage.partial, true);
+
+    const out = capture();
+    await main(["merge", "slice-1", "slice-2", "--out", "merged"], { log: out.log, cwd, env: {} });
+    const merged = JSON.parse(readFileSync(join(cwd, "merged/results.json"), "utf8"));
+    assert.deepEqual(
+      merged.sections[0].rows.map((row) => row.route),
+      ["/clean", "/broken"],
+    );
+    assert.equal(merged.coverage.routesRun, 2);
+    assert.equal(merged.coverage.partial, false, out.text());
+    assert.ok(existsSync(join(cwd, "merged/index.html")));
+  });
+});

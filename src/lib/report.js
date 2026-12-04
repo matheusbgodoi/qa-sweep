@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join, relative } from "node:path";
 import { playwrightInfo } from "./browser.js";
 import { CLI_SCOPE, ConfigError } from "./config.js";
+import { printSection } from "./console-summary.js";
 import { renderHtmlReport } from "./html-report.js";
 import { applyRuleOverrides, isRunRule, reachesFailLevel, severityRank } from "./rules.js";
 import { renderSarif } from "./sarif.js";
@@ -77,17 +78,12 @@ export function recordSection(run, section, log = console.log) {
 
   mkdirSync(config.outDir, { recursive: true });
   const failing = rows.filter((row) => row.findings.some((f) => !f.waived));
-  for (const row of failing) {
-    log(`\n✗ ${row.heading}`);
-    for (const f of sortBySeverity(row.findings))
-      log(`   ${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}${f.waived ? "  [waived]" : ""}  (${f.rule})`);
-  }
-  if (resolved?.length) log(`\n✓ ${resolved.length} finding(s) resolved since baseline`);
   const notAudited = rows.filter((row) => row.status !== "audited").length;
   const summary =
     `${failing.length === 0 ? "✓" : "✗"} ${section.title}: ${rows.length - failing.length}/${rows.length} clean.` +
     (notAudited ? ` ${notAudited} screen(s) NOT audited.` : "");
-  log(`\n${summary} Report: ${join(config.outDir, `${section.name}.md`)}`);
+  const reportPath = join(config.outDir, `${section.name}.md`);
+  printSection({ section, rows, failing, resolved, verdict: summary, reportPath, config }, log);
   writeFileSync(join(config.outDir, `${section.name}.json`), JSON.stringify(rows, null, 2));
   writeFileSync(join(config.outDir, `${section.name}.md`), renderSectionMarkdown(section.title, summary, failing));
   return { total: rows.length, failing: failing.length, exitCode: exitCodeFor(rows, config) };
@@ -99,17 +95,19 @@ export function recordSection(run, section, log = console.log) {
  * 2 when most screens were not audited (session missing or expired?).
  *
  * @param {Run} run
- * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [io]
+ * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
+ *   coverageFor?: (totals: ReturnType<typeof countFindings>) => ReturnType<typeof coverageOf>,
+ *   provenance?: Record<string, any> }} [io] `coverageFor` / `provenance` replace the computed ones (merge)
  */
-export function finalizeRun(run, { log = console.log, env = process.env } = {}) {
+export function finalizeRun(run, { log = console.log, env = process.env, coverageFor, provenance } = {}) {
   const { config } = run;
   if (run.sections.length === 0) return 0;
   recordExpiredWaivers(run, log);
   mkdirSync(config.outDir, { recursive: true });
   const allRows = run.sections.flatMap((s) => s.rows);
   const totals = countFindings(allRows, { resolved: run.sections.reduce((n, s) => n + (s.resolved?.length ?? 0), 0) });
-  const coverage = coverageOf(run, totals);
-  const provenance = provenanceOf(run);
+  const coverage = coverageFor ? coverageFor(totals) : coverageOf(run, totals);
+  provenance ??= provenanceOf(run);
 
   writeFileSync(
     join(config.outDir, "results.json"),
@@ -157,7 +155,8 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
       `fail on: ${config.failOn}${config.baseline ? (config.onlyNew ? " (new findings only)" : " (baseline marked)") : ""}` +
       `${unaudited ? ` · ${unaudited} screen(s) NOT audited` : ""}` +
       `${coverage.partial ? ` · partial: ${coverage.reasons.join("; ")}` : ""}` +
-      `${reporters.has("html") ? ` · open ${join(config.outDir, "index.html")}` : ""}`,
+      `${reporters.has("html") ? ` · open ${join(config.outDir, "index.html")}` : ""}` +
+      ` · data: ${join(config.outDir, "results.json")}`,
   );
   if (mostlyNotAudited(totals, config)) {
     log(
@@ -469,7 +468,6 @@ export function countFindings(rows, { resolved = 0 } = {}) {
 
 export const sortBySeverity = (findings) =>
   [...findings].sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
-const icon = (severity) => ({ error: "✗", warning: "!", info: "·" })[severity] ?? "·";
 
 /** @param {string} title @param {string} summary @param {Row[]} failing */
 export function renderSectionMarkdown(title, summary, failing) {

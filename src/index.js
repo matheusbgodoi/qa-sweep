@@ -8,6 +8,7 @@ export { AGENT_TARGETS, resolveTargets, runInstall, runUninstall } from "./comma
 export { runLayout } from "./commands/layout.js";
 export { runDiscover, runLinks } from "./commands/links.js";
 export { runLogin } from "./commands/login.js";
+export { runMerge } from "./commands/merge.js";
 export { runPerf } from "./commands/perf.js";
 export { runRedirects } from "./commands/redirects.js";
 export { runSecurity } from "./commands/security.js";
@@ -24,5 +25,8 @@ export {
   VISUAL_PROFILES,
   WEBKIT_DEVICES,
 } from "./lib/profiles.js";
-export { createRun, finalizeRun, recordSection } from "./lib/report.js";
+export { createRun, finalizeRun, isReportable, recordSection, renderJunit } from "./lib/report.js";
 export { applyRuleOverrides, finding, RULES, reachesFailLevel } from "./lib/rules.js";
+export { renderSarif } from "./lib/sarif.js";
+export { screenshotOptions } from "./lib/screenshots.js";
+export { UsageError } from "./lib/usage-error.js";
