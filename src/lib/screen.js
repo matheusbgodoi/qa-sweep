@@ -6,7 +6,7 @@
  * Such rows become one `run/not-audited` finding instead.
  */
 import { gotoAndSettle } from "./browser.js";
-import { isSameRoute, joinUrl, routeFromUrl } from "./urls.js";
+import { isSameRoute, joinUrl, landsOnRoute, routeFromUrl } from "./urls.js";
 
 const MAX_TEXT = 20_000;
 
@@ -67,13 +67,38 @@ async function takeSnapshot(page, response, readySelector, readyTimeoutMs) {
   return { status: response?.status() ?? null, finalUrl: page.url(), readyFound, ...dom };
 }
 
-/** Runs inside the page: visible text, media and dev-build markers. */
+/**
+ * Runs inside the page: visible text, media and dev-build markers. Text and
+ * media inside open shadow roots count (web-component apps render there), and
+ * a shown custom element with a closed shadow root counts as media: its
+ * content is rendered but unreadable.
+ */
 function readScreen(maxText) {
   const isShown = (el) => {
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
-  const media = [...document.querySelectorAll("img, svg, canvas, video, picture, iframe")];
+  const NOT_TEXT = new Set(["STYLE", "SCRIPT", "TEMPLATE", "NOSCRIPT"]);
+  const shadowRoots = [];
+  const collectShadowRoots = (root) => {
+    for (const el of root.querySelectorAll("*"))
+      if (el.shadowRoot) {
+        shadowRoots.push(el.shadowRoot);
+        collectShadowRoots(el.shadowRoot);
+      }
+  };
+  collectShadowRoots(document);
+  // innerText never enters a shadow root: read each root's top-level elements (nested roots are in the list too).
+  const shadowText = shadowRoots
+    .flatMap((root) => [...root.children].filter((el) => !NOT_TEXT.has(el.tagName) && isShown(el)))
+    // biome-ignore lint/performance/useDomNodeTextContent: rendered text only, as for the body.
+    .map((el) => el.innerText)
+    .join(" ");
+  const MEDIA = "img, svg, canvas, video, picture, iframe";
+  const media = [document, ...shadowRoots].flatMap((root) => [...root.querySelectorAll(MEDIA)]);
+  const closedHosts = [...document.querySelectorAll("*")].filter(
+    (el) => el.localName.includes("-") && customElements.get(el.localName) && !el.shadowRoot,
+  );
   let nextBuildId = null;
   try {
     nextBuildId = JSON.parse(document.getElementById("__NEXT_DATA__")?.textContent ?? "null")?.buildId ?? null;
@@ -82,8 +107,8 @@ function readScreen(maxText) {
   }
   return {
     // biome-ignore lint/performance/useDomNodeTextContent: the guard needs RENDERED text (hidden nodes excluded).
-    text: (document.body?.innerText ?? "").slice(0, maxText),
-    hasMedia: media.some(isShown),
+    text: `${document.body?.innerText ?? ""} ${shadowText}`.trim().slice(0, maxText),
+    hasMedia: media.some(isShown) || closedHosts.some(isShown),
     devMarkers: { nextBuildId, nextPortal: Boolean(document.querySelector("nextjs-portal")) },
   };
 }
@@ -118,7 +143,7 @@ export function assessScreen(snapshot, { route, config, baseUrl = config.baseUrl
 
   const allowed = allowedRedirects(config).some((r) => isSameRoute(route, r));
   if (finalRoute === null) return verdict("redirect", `redirected to ${snapshot.finalUrl}`);
-  if (!isSameRoute(finalRoute, route) && !allowed) return verdict("redirect", `redirected to ${finalRoute}`);
+  if (!landsOnRoute(finalRoute, route) && !allowed) return verdict("redirect", `redirected to ${finalRoute}`);
 
   for (const blocked of screen.blockedText) {
     const excepted = (blocked.except ?? []).some((r) => isSameRoute(route, r));

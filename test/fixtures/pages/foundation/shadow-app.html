@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web component shell</title>
+</head>
+<body>
+<!-- Every word on this page lives in shadow roots: an open one with nested content and a closed one. -->
+<my-app></my-app>
+<closed-card></closed-card>
+<script>
+  customElements.define("my-greeting", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = "<style>p{margin:0}</style><p>Nested greeting text</p>";
+    }
+  });
+  customElements.define("my-app", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        "<style>h1{font-size:24px}</style><main><h1>Orders</h1><p>Three orders ship today.</p><my-greeting></my-greeting></main>";
+    }
+  });
+  customElements.define("closed-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "closed" }).innerHTML = "<p>Closed card text</p>";
+    }
+  });
+</script>
+</body>
+</html>

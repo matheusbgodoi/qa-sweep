@@ -140,6 +140,19 @@ describe("wrong-screen guard: statuses, blocking screens, empty pages", () => {
     onlyNotAudited(empty, /page is empty/);
     onlyNotAudited(clean, /app shell "#app-shell" not visible after 300 ms/);
   });
+
+  it("audits web-component shells and a page that writes its state into the query", async () => {
+    const routes = ["/foundation/shadow-app", "/foundation/shadow-closed", "/foundation/query-sync"];
+    const config = configFor({
+      routes,
+      engines: ["chromium", "webkit"],
+      profiles: { chromium: [LAPTOP], webkit: [LAPTOP] },
+    });
+    await runLayout(config, { log: silent });
+    for (const name of ["layout-chromium", "layout-webkit"])
+      for (const row of readJson(config, name))
+        assert.ok(!rulesOf(row).includes("run/not-audited"), `${name} ${row.heading}: ${JSON.stringify(row.findings)}`);
+  });
 });
 
 describe("origin-scoped auth", () => {

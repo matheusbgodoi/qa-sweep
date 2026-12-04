@@ -105,15 +105,38 @@ export function isSameRoute(finalRoute, route) {
   return normalizeRoute(finalRoute) === normalizeRoute(route);
 }
 
+/**
+ * True when `finalRoute` shows the screen of `route`: the same path (trailing
+ * slash ignored) and every requested query parameter kept with its value.
+ * Parameters the page added itself (an SPA writing `?page=1&sort=…` with
+ * history.replaceState) do not make it another screen.
+ *
+ * @param {string | null} finalRoute
+ * @param {string} route
+ */
+export function landsOnRoute(finalRoute, route) {
+  if (finalRoute === null || finalRoute === undefined) return false;
+  const final = splitRoute(finalRoute);
+  const requested = splitRoute(route);
+  if (final.path !== requested.path) return false;
+  return [...requested.params].every(([key, value]) => final.params.getAll(key).includes(value));
+}
+
 function normalizeRoute(route) {
+  const { path, params } = splitRoute(route);
+  params.sort();
+  const query = params.toString();
+  return `${path}${query ? `?${query}` : ""}`;
+}
+
+/** "/a/?b=1#x" → { path: "/a", params: b=1 } */
+function splitRoute(route) {
   const [pathAndQuery] = route.split("#");
   const queryAt = pathAndQuery.indexOf("?");
   const path = queryAt === -1 ? pathAndQuery : pathAndQuery.slice(0, queryAt);
   const params = new URLSearchParams(queryAt === -1 ? "" : pathAndQuery.slice(queryAt + 1));
-  params.sort();
   const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  const query = params.toString();
-  return `${trimmed || "/"}${query ? `?${query}` : ""}`;
+  return { path: trimmed || "/", params };
 }
 
 /**

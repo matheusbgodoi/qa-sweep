@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Closed shadow shell</title>
+</head>
+<body>
+<!-- The only content is inside a closed shadow root: unreadable, but rendered. -->
+<closed-shell></closed-shell>
+<script>
+  customElements.define("closed-shell", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "closed" }).innerHTML = "<h1>Dashboard</h1><p>Closed shadow content.</p>";
+    }
+  });
+</script>
+</body>
+</html>

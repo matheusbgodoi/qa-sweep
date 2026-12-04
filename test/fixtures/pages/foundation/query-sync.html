@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products</title>
+</head>
+<body>
+<main><h1>Products</h1><p>Sorted by popularity.</p></main>
+<script>
+  // Like nuqs or router.replace: the SPA writes its default state into the query string on load.
+  const url = new URL(location.href);
+  if (!url.searchParams.has("page")) {
+    url.searchParams.set("page", "1");
+    url.searchParams.set("sort", "popular");
+    history.replaceState(null, "", url);
+  }
+</script>
+</body>
+</html>
