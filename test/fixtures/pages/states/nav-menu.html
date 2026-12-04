@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamburger menu inside a fixed nav</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  /* The common hamburger pattern: a 60px fixed bar whose menu is an absolute, full-height child. */
+  .bar { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; border-bottom: 1px solid #ccc; }
+  .burger { position: absolute; right: 8px; top: 6px; width: 48px; height: 48px; font-size: 16px; }
+  .menu { position: absolute; top: 60px; left: 0; width: 100vw; height: 100vh; background: #fff; padding: 16px; display: none; box-sizing: border-box; }
+  .menu.open { display: block; }
+  .menu a { display: block; min-height: 48px; }
+  main { padding: 80px 16px 16px; }
+  .hero a { display: inline-block; width: 20px; height: 20px; }
+</style></head>
+<body>
+<div class="bar">
+  <div class="burger" id="burger" onclick="document.getElementById('menu').classList.toggle('open')">☰</div>
+  <div class="menu" id="menu"><a href="#shop">Shop</a><a href="#about">About</a><a href="#contact">Contact</a></div>
+</div>
+<main>
+  <h1>Store</h1>
+  <p class="hero"><a href="#h1">1</a><a href="#h2">2</a></p>
+</main>
+</body></html>

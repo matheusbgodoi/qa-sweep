@@ -107,6 +107,19 @@ describe("states: which layer the steps opened (D17, D72, D18)", () => {
     assert.match(text(row), /states\/escape-does-not-close/);
   });
 
+  it("detects a menu positioned absolute inside a fixed nav: measures it, not the page behind it", async () => {
+    const { rows } = await sweep([scenario("menu", "/states/nav-menu", [{ click: { css: "#burger" } }])], {
+      engines: ["chromium", "webkit"],
+    });
+    for (const row of rows) {
+      assert.equal(row.raw.layerKind, "overlay", `${row.heading}: ${text(row)}`);
+      assert.match(row.raw.measurement.target, /div#menu/, row.heading);
+      assert.match(text(row), /states\/overlay-without-dialog-role: div#menu/, row.heading);
+      assert.match(text(row), /states\/escape-does-not-close/, row.heading);
+      assert.doesNotMatch(text(row), /tap-target.*«[12]»/, "page content behind the menu is not measured");
+    }
+  });
+
   it("flags horizontal overflow and page horizontal scroll caused by the opened layer", async () => {
     const { rows } = await sweep([scenario("columns", "/states/wide-dialog", clickText("Show columns"))]);
     const found = rulesOf(rows[0]);

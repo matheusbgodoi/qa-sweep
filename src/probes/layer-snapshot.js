@@ -74,10 +74,23 @@ export function installLayerHelpers() {
     return (w * h) / (vw * vh);
   };
 
-  /** Visible position: fixed elements covering more than half the viewport that have no dialog semantics. */
+  /**
+   * Out of the page flow: position fixed, or absolute inside a fixed or sticky
+   * ancestor (the hamburger menu: a 100vh absolute child of a 60 px fixed nav).
+   */
+  const floatsOverPage = (el) => {
+    const position = getComputedStyle(el).position;
+    if (position === "fixed") return true;
+    if (position !== "absolute") return false;
+    for (let node = parentOf(el); node && node !== document.body; node = parentOf(node))
+      if (["fixed", "sticky"].includes(getComputedStyle(node).position)) return true;
+    return false;
+  };
+
+  /** Visible floating layers (floatsOverPage) covering more than half the viewport that have no dialog semantics. */
   const fixedOverlays = () =>
     [...document.body.querySelectorAll("*")].filter((el) => {
-      if (getComputedStyle(el).position !== "fixed" || !isShown(el)) return false;
+      if (!floatsOverPage(el) || !isShown(el)) return false;
       if (coverage(unionBox(el)) <= 0.5 || el.closest(LAYER_SELECTOR)) return false;
       return ![...el.querySelectorAll(LAYER_SELECTOR)].some(isShown);
     });
