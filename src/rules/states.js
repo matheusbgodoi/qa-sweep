@@ -60,6 +60,10 @@ export const STATES_RULES = Object.freeze({
     severity: "error",
     help: "A modal dialog opened but keyboard focus stayed outside it (WAI-ARIA dialog pattern).",
   },
+  "states/focus-escapes-overlay": {
+    severity: "warning",
+    help: "With a layer covering most of the screen open (a menu, a dialog), Tab moved focus to an element outside it that the layer hides (WCAG 2.4.11 focus not obscured, 2.4.3 focus order). Make the page behind it `inert`, or keep focus in the layer.",
+  },
   "states/focus-not-restored": {
     severity: "warning",
     help: "After Escape closed the modal dialog, focus did not return to the control that opened it.",

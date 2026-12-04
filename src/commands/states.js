@@ -22,6 +22,7 @@ import { openScreen } from "../lib/screen.js";
 import { screenshotExtension, screenshotOptions } from "../lib/screenshots.js";
 import { locate, runSteps } from "../lib/state-steps.js";
 import { installInteractionObserver } from "../probes/interaction-latency.js";
+import { walkKeyFor } from "../probes/keyboard-walk.js";
 import { measureActionReach, measureLayer } from "../probes/layer-probe.js";
 import { findOpenedLayer, installLayerHelpers, isLayerOpen, pageSignature } from "../probes/layer-snapshot.js";
 import { installLayoutHelpers, RUNNING_TEXT_RATIO } from "../probes/layout-helpers.js";
@@ -33,6 +34,9 @@ const LAYOUT_KEYBOARD_FRACTION = 0.45;
 const LAYER_ATTRIBUTE = "data-qa-sweep-layer";
 const KEYBOARD_SETTLE_MS = 400;
 const ESCAPE_SETTLE_MS = 400;
+/** Tab presses with a full-screen layer open: enough to leave a short menu that does not keep focus. */
+const FOCUS_ESCAPE_TABS = 5;
+const TAB_SETTLE_MS = 60;
 
 /**
  * Audits states that only exist after an interaction: modals, sheets,
@@ -164,6 +168,7 @@ function emptyResult(scenario, engine, profile) {
     escapeCloses: null,
     escapeClosedCount: 0,
     focus: null,
+    focusEscape: null,
     skeleton: null,
     scrollLockShift: null,
     interactions: [],
@@ -226,8 +231,8 @@ async function auditOne({ browser, engine, scenario, mocks, profile, firstProfil
         : null;
     await takeScreenshot(page, config, scenario, engine, profile, result);
     await endShiftRecording(page);
-    if (opened?.layer && scenario.escapeCloses !== false)
-      await checkEscape(page, opened, steps.trigger, scenario, result);
+    const stillOpen = opened?.layer ? await checkFocusEscape(page, opened, engine, scenario, result) : false;
+    if (stillOpen && scenario.escapeCloses !== false) await checkEscape(page, opened, steps.trigger, scenario, result);
     const wentOffline = (scenario.steps ?? []).some((step) => step.offline === true);
     signalConfig.console.ignore.push(...inducedConsolePatterns(network.failedUrls, wentOffline));
     result.signals = withoutInducedFailures(await signals.collect(), network.mockedFailures, wentOffline);
@@ -364,6 +369,52 @@ async function takeScreenshot(page, config, scenario, engine, profile, result) {
   mkdirSync(shotDir, { recursive: true });
   result.screenshot = join(shotDir, `${engine}-${profile.name}${screenshotExtension(config)}`);
   await page.screenshot({ path: result.screenshot, ...screenshotOptions(config) });
+}
+
+/**
+ * With a layer covering most of the screen open, presses Tab a few times
+ * (Alt+Tab in WebKit): does focus land outside the layer on an element hidden
+ * under it (WCAG 2.4.11, 2.4.3)? A layer that already lost focus
+ * (states/focus-not-in-dialog) is not judged again. Returns whether the layer
+ * is still open: a menu that closes when focus leaves it has nothing left for
+ * the Escape check.
+ */
+async function checkFocusEscape(page, opened, engine, scenario, result) {
+  if (scenario.expectFocus === false || result.focus?.inLayer === false) return true;
+  if (!(await opened.layer.evaluate(coversMostOfViewport).catch(() => false))) return true;
+  for (let press = 0; press < FOCUS_ESCAPE_TABS && !result.focusEscape; press++) {
+    await page.keyboard.press(walkKeyFor(engine));
+    await page.waitForTimeout(TAB_SETTLE_MS);
+    const hidden = await opened.layer.evaluate(focusedElementHiddenUnder).catch(() => null);
+    if (hidden) result.focusEscape = { target: hidden };
+  }
+  return isLayerOpen(opened.layer);
+}
+
+/** Runs in the page: the layer covers at least half of the viewport. */
+function coversMostOfViewport(layer) {
+  const rect = layer.getBoundingClientRect();
+  const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
+  const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+  return width > 0 && height > 0 && width * height >= 0.5 * innerWidth * innerHeight;
+}
+
+/**
+ * Runs in the page: the label of the focused element when it is outside
+ * `layer` and something else is painted over its centre (the layer), else null.
+ */
+function focusedElementHiddenUnder(layer) {
+  const dom = window.__qaSweepDom;
+  const active = dom.deepActiveElement();
+  if (!active || active === document.body || active === document.documentElement) return null;
+  if (window.__qaSweepLayers.containsComposed(layer, active)) return null;
+  const rect = active.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
+  const x = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
+  const y = Math.min(Math.max(rect.top + rect.height / 2, 0), innerHeight - 1);
+  const top = document.elementFromPoint(x, y);
+  if (top && (active === top || active.contains(top) || top.contains(active))) return null;
+  return dom.label(active);
 }
 
 /**

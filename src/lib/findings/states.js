@@ -14,6 +14,7 @@ const SKELETON_TOLERANCE_PX = 4;
  *   nothingChanged?: boolean, withKeyboard?: any, keyboardReach?: { action: string, bottom: number, visibleBottom: number,
  *   reachable: boolean } | null, escapeCloses: boolean | null, escapeClosedCount?: number,
  *   focus?: { inLayer?: boolean | null, restored?: boolean | null, lost?: boolean, trigger?: string } | null,
+ *   focusEscape?: { target: string } | null,
  *   skeleton?: { region: string, heldHeight: number, loadedHeight: number } | null,
  *   scrollLockShift?: { target: string, before: number, after: number } | null,
  *   interactions?: Array<{ step: number, action: string, durationMs: number, processingMs: number }>,
@@ -147,10 +148,18 @@ function keyboardFindings({ keyboardReach: reach, withKeyboard: k }) {
   return out;
 }
 
-function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus, layerKind }) {
+function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus, focusEscape, layerKind }) {
   const out = [];
   if (focus?.inLayer === false)
     out.push(finding("states/focus-not-in-dialog", "the modal dialog opened but focus stayed outside it"));
+  if (focusEscape)
+    out.push(
+      finding(
+        "states/focus-escapes-overlay",
+        `Tab moved focus out of the ${layerKind === "overlay" ? "overlay" : "dialog"} to ${focusEscape.target}, hidden under it`,
+        { target: focusEscape.target },
+      ),
+    );
   if (focus?.lost)
     out.push(
       finding(

@@ -50,6 +50,10 @@ All notable changes to this project are documented here. The format follows
   CORS probes. See the README's rules of engagement.
 - Visual: `visual.stepped` (settled captures, diffs name the step), blank-capture warning;
   a diff made only of edges moved by about 1 px says so instead of suggesting a mask.
+- `states/focus-escapes-overlay` (warning): with a menu or dialog covering most of the screen
+  open, Tab moves focus to an element hidden under it (WCAG 2.4.11, 2.4.3) (D70).
+- `layout.expand: true` in the config means `{}` (every default), like `--expand`; its keys
+  (`inFlow`, `overlays`, `max`) are documented.
 - `layout/tiny-text` (info): visible text below `minTextFontPx` (12 px) on touch profiles,
   anywhere on the page (not only in the scroll-stop viewports).
 - Docs: `references/release.md` (preview vs production, `expectRevision`, rollback
@@ -73,6 +77,9 @@ All notable changes to this project are documented here. The format follows
 - SIGINT / SIGTERM stop a run (exit 130 / 143). Before, Playwright closed the browser,
   qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it. The
   interrupted run prints one line, not an "internal error … qa-sweep bug" banner.
+- A rule that hits its per-row cap notes how many it left out on its last finding; it no longer
+  adds a `… +N more` finding with target `more` that counted in totals, fingerprints and the
+  by-rule summary.
 - An unwritable `merge --out` is a setup error (exit 2), and `discover --write` names the
   right option when its file cannot be written.
 - A first route that does not load no longer aborts the run as an internal error; a broken

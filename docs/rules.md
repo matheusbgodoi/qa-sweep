@@ -73,6 +73,7 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `states/escape-does-not-close` | warning | Pressing Escape does not close the layer the steps opened. |
 | `states/escape-closed-too-much` | error | A single Escape closed more than one of the layers the steps opened; only the topmost should close. |
 | `states/focus-not-in-dialog` | error | A modal dialog opened but keyboard focus stayed outside it (WAI-ARIA dialog pattern). |
+| `states/focus-escapes-overlay` | warning | With a layer covering most of the screen open (a menu, a dialog), Tab moved focus to an element outside it that the layer hides (WCAG 2.4.11 focus not obscured, 2.4.3 focus order). Make the page behind it `inert`, or keep focus in the layer. |
 | `states/focus-not-restored` | warning | After Escape closed the modal dialog, focus did not return to the control that opened it. |
 | `states/focus-lost` | warning | The control that held focus was activated and focus fell to <body>: keyboard and screen-reader users lose their place. |
 | `states/skeleton-mismatch` | warning | While a `delayMs` mock held the response, the loading layout had a different height than the loaded one (> 4 px): the content shifts when data arrives. |

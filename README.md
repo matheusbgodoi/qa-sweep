@@ -170,11 +170,20 @@ after animations and transitions settle. A finding first seen below the top says
 `[aria-expanded="false"]` controls) and audits that state in an extra `[expanded]` row;
 `--widths 320-1600:20` sweeps every width and reports the ranges where each finding appears.
 
+In the config, `layout.expand` is `false` (default), `true`, or an object with these keys
+(`true` and `{}` mean every default):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `inFlow` | `true` | Open closed `<details>` (FAQ answers, native accordions). |
+| `overlays` | `false` | Also click `[aria-expanded="false"]` controls (custom accordions, menus, popovers). |
+| `max` | `20` | At most this many disclosures per screen (1–100). |
+
 | Rule | What it means |
 |---|---|
 | `layout/horizontal-scroll` | The document is wider than the viewport: the page wobbles sideways on a phone. |
 | `layout/overflow` | An element extends past the viewport edge. Only the **outermost** culprit is listed. |
-| `layout/clipped-by-parent` | Content half-cut by an `overflow: hidden/clip` parent that does not scroll. Fully hidden items (parked slides) and scrollable carousels are ignored. |
+| `layout/clipped-by-parent` | Content (text, a control or a picture) half-cut by an `overflow: hidden/clip` parent that does not scroll. Fully hidden items (parked slides), scrollable carousels, carousels showing part of the next slide, scroll-driven sticky scenes and wide decorative boxes whose content is fully shown are ignored. |
 | `layout/content-cut-off` | On a desktop, visible content wider than the viewport is cut off by `overflow-x: hidden` on html/body (instead of `horizontal-scroll`, which it cannot do there). |
 | `layout/tap-target` | A control under 24 px (`minTapTargetAA`, WCAG 2.5.8) on a **touch** profile that is also too close to another target for the spacing exception. Links in running text are ignored; a checkbox inside a big label gets the label's area. |
 | `layout/tap-target-advisory` | *(info)* Passes WCAG 2.5.8 but is under `minTapTarget` (44 px, Apple HIG / WCAG 2.5.5 AAA). |
@@ -240,6 +249,7 @@ Steps: `click` / `fill` (with `value`) a target found by `css`, `text`, or `role
 | `states/overflow-x`, `states/page-horizontal-scroll` | The dialog, or the page behind it, overflows horizontally. |
 | `states/tap-target` | Small controls inside the dialog on touch profiles. |
 | `states/escape-does-not-close` | Escape does not close the dialog (opt out per state with `"escapeCloses": false`). |
+| `states/focus-escapes-overlay` | With a layer covering most of the screen open (a full-screen menu or dialog), Tab moves focus to something hidden under it. Make the page behind it `inert`. |
 | `a11y/axe/*` | axe-core runs **inside the open dialog** when the `a11y` check is enabled (opt out per state with `"a11y": false`). |
 
 Profiles: `iphone-se`, `iphone-pro`, `ipad-portrait`, `laptop-1366` (override with
@@ -921,7 +931,7 @@ Also exported: every `run*` command, `mergeConfig`, `validateConfig`, `defineCon
 | Responsive layout defects across many devices | ✅ measured | — | — | screenshots only | — |
 | WebKit (Safari engine) | ✅ | — | partial | ✅ | — |
 | States after interaction (dialogs, menus) | ✅ | — | scripted | scripted | — |
-| Accessibility | axe + 6 probes | subset of axe | ✅ | — | — |
+| Accessibility | axe + keyboard, focus, reflow, text spacing and resize, motion and dark-mode probes | subset of axe | ✅ | — | — |
 | Core Web Vitals | lab | ✅ (more audits) | — | — | — |
 | SEO / security headers | ✅ | partial | — | — | — |
 | Links and failed assets | ✅ | — | — | — | ✅ |

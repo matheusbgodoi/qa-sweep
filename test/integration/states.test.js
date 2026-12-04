@@ -107,6 +107,27 @@ describe("states: which layer the steps opened (D17, D72, D18)", () => {
     assert.match(text(row), /states\/escape-does-not-close/);
   });
 
+  it("reports Tab moving focus under an open full-screen menu, not a menu that keeps it (D70)", async () => {
+    const { rows } = await sweep(
+      [
+        scenario("escapes", "/states/menu-focus-escape", clickText("Menu")),
+        scenario("contained", "/states/menu-focus-contained", clickText("Menu")),
+      ],
+      { engines: ["chromium", "webkit"], profiles: { states: [PHONE, LAPTOP] } },
+    );
+    assert.equal(rows.length, 8);
+    for (const row of rows) {
+      const escapes = row.findings.filter((f) => f.rule === "states/focus-escapes-overlay");
+      if (row.route === "/states/menu-focus-contained") {
+        assert.deepEqual(escapes, [], `${row.heading}: ${text(row)}`);
+        continue;
+      }
+      assert.equal(escapes.length, 1, `${row.heading}: ${text(row)}`);
+      assert.equal(escapes[0].severity, "warning");
+      assert.match(escapes[0].message, /Tab moved focus out of the overlay to a «Instagram», hidden under it/);
+    }
+  });
+
   it("detects a menu positioned absolute inside a fixed nav: measures it, not the page behind it", async () => {
     const { rows } = await sweep([scenario("menu", "/states/nav-menu", [{ click: { css: "#burger" } }])], {
       engines: ["chromium", "webkit"],

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu overlay that focus escapes</title>
+<!-- Tab from the Menu button reaches the hero links hidden under the open menu (the menu comes last in the DOM). -->
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  .bar { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; border-bottom: 1px solid #ccc; z-index: 2; }
+  .bar button { margin: 6px 8px; min-height: 48px; min-width: 48px; font-size: 16px; }
+  .menu { position: fixed; top: 60px; left: 0; right: 0; bottom: 0; background: #fff; padding: 16px; display: none; z-index: 1; }
+  .menu.open { display: block; }
+  .menu a, .hero a { display: block; min-height: 48px; }
+  main { padding: 80px 16px 16px; }
+</style></head>
+<body>
+<header class="bar"><button type="button" id="burger" aria-expanded="false">Menu</button></header>
+<main>
+  <h1>Studio</h1>
+  <p class="hero"><a href="#instagram">Instagram</a><a href="#whatsapp">WhatsApp</a><a href="#partner">Become a partner</a></p>
+</main>
+<div class="menu" id="menu"><a href="#work">Work</a><a href="#about">About</a></div>
+<script>
+  document.getElementById("burger").addEventListener("click", (event) => {
+    const open = document.getElementById("menu").classList.toggle("open");
+    event.currentTarget.setAttribute("aria-expanded", String(open));
+  });
+</script>
+</body></html>

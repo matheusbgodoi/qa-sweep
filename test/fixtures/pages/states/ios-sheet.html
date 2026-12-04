@@ -22,14 +22,17 @@
 <script>
   const sheet = document.getElementById("sheet");
   const open = document.getElementById("open");
+  const main = document.querySelector("main");
   open.addEventListener("click", () => {
     sheet.hidden = false;
+    main.inert = true; // a full-screen modal keeps Tab inside it
     document.getElementById("t").setAttribute("tabindex", "-1");
     document.getElementById("t").focus();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || sheet.hidden) return;
     sheet.hidden = true;
+    main.inert = false;
     open.focus();
   });
 </script>
