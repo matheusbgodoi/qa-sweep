@@ -2,6 +2,7 @@ import { cpSync, existsSync, lstatSync, realpathSync, rmSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { UsageError } from "../lib/usage-error.js";
 import { readPackageVersion } from "../lib/version.js";
 
 export const SKILL_NAME = "qa-sweep";
@@ -50,6 +51,9 @@ export const AGENT_TARGETS = [
  * adds every detected agent's own folder (and is what uninstall uses, so
  * copies from older versions are cleaned up too).
  *
+ * `extraDirs` (--dir) alone targets ONLY those folders; detected agents and
+ * $CLAUDE_CONFIG_DIR join them only when --agents or --all-agents is given.
+ *
  * @param {{ home: string, env?: Record<string, string | undefined>, agents?: string[], allAgents?: boolean, extraDirs?: string[], project?: string | null, exists?: (p: string) => boolean, realpath?: (p: string) => string }} input
  * @returns {Array<{ agent: string, dir: string }>}
  */
@@ -65,26 +69,17 @@ export function resolveTargets({
 }) {
   const unknown = agents.filter((a) => !AGENT_TARGETS.some((t) => t.agent === a));
   if (unknown.length)
-    throw new Error(`Unknown agent(s): ${unknown.join(", ")}. Known: ${AGENT_TARGETS.map((t) => t.agent).join(", ")}`);
+    throw new UsageError(
+      `Unknown agent(s): ${unknown.join(", ")}. Known: ${AGENT_TARGETS.map((t) => t.agent).join(", ")}`,
+    );
 
+  const onlyExtraDirs = extraDirs.length > 0 && agents.length === 0 && !allAgents;
   const candidates = [];
   if (project) {
     candidates.push({ agent: "claude (project)", dir: join(project, ".claude/skills") });
     candidates.push({ agent: "agents (project)", dir: join(project, ".agents/skills") });
-  } else {
-    const detected = (target) => exists(join(home, target.home));
-    const sharedReaderPresent = AGENT_TARGETS.some((t) => (t.agent === "agents" || t.shared) && detected(t));
-    for (const target of AGENT_TARGETS) {
-      let requested;
-      if (agents.length) requested = agents.includes(target.agent);
-      else if (allAgents) requested = detected(target) || (target.agent === "agents" && sharedReaderPresent);
-      else if (target.agent === "agents") requested = sharedReaderPresent;
-      else requested = !target.shared && !target.legacy && detected(target);
-      if (requested) candidates.push({ agent: target.agent, dir: join(home, target.skills) });
-    }
-    // Extra Claude Code profiles (e.g. a second account) point CLAUDE_CONFIG_DIR elsewhere.
-    if (env.CLAUDE_CONFIG_DIR && (agents.length === 0 || agents.includes("claude")))
-      candidates.push({ agent: "claude (CLAUDE_CONFIG_DIR)", dir: join(env.CLAUDE_CONFIG_DIR, "skills") });
+  } else if (!onlyExtraDirs) {
+    candidates.push(...homeTargets({ home, env, agents, allAgents, exists }));
   }
   for (const dir of extraDirs) candidates.push({ agent: "custom", dir: resolve(dir) });
 
@@ -96,6 +91,25 @@ export function resolveTargets({
     seen.add(key);
     return true;
   });
+}
+
+/** The agent folders under the user's home (and $CLAUDE_CONFIG_DIR) that the selection asks for. */
+function homeTargets({ home, env, agents, allAgents, exists }) {
+  const detected = (target) => exists(join(home, target.home));
+  const sharedReaderPresent = AGENT_TARGETS.some((t) => (t.agent === "agents" || t.shared) && detected(t));
+  const targets = [];
+  for (const target of AGENT_TARGETS) {
+    let requested;
+    if (agents.length) requested = agents.includes(target.agent);
+    else if (allAgents) requested = detected(target) || (target.agent === "agents" && sharedReaderPresent);
+    else if (target.agent === "agents") requested = sharedReaderPresent;
+    else requested = !target.shared && !target.legacy && detected(target);
+    if (requested) targets.push({ agent: target.agent, dir: join(home, target.skills) });
+  }
+  // Extra Claude Code profiles (e.g. a second account) point CLAUDE_CONFIG_DIR elsewhere.
+  if (env.CLAUDE_CONFIG_DIR && (agents.length === 0 || agents.includes("claude")))
+    targets.push({ agent: "claude (CLAUDE_CONFIG_DIR)", dir: resolve(env.CLAUDE_CONFIG_DIR, "skills") });
+  return targets;
 }
 
 /**
@@ -116,7 +130,7 @@ export function runInstall({
   const targets = resolveTargets({ home, env, agents, allAgents, extraDirs: dirs, project: project ? cwd : null });
   if (targets.length === 0) {
     log("No agent folders detected. Use --agents claude,codex,... or --dir <path> to choose where to install.");
-    return 1;
+    return 2;
   }
   const version = readPackageVersion();
   let failures = 0;
@@ -147,12 +161,12 @@ export function runInstall({
           .join(",")}`,
       );
   }
-  return failures === 0 ? 0 : 1;
+  return failures === 0 ? 0 : 2;
 }
 
 /**
  * Removes every copy qa-sweep installed (only folders with its marker), from
- * every known agent folder unless --agents narrows it.
+ * every known agent folder unless --agents or --dir narrows it.
  *
  * @param {{ agents?: string[], dirs?: string[], project?: boolean, log?: (line: string) => void, home?: string, env?: Record<string, string | undefined>, cwd?: string }} options
  */
@@ -169,7 +183,7 @@ export function runUninstall({
     home,
     env,
     agents,
-    allAgents: true,
+    allAgents: dirs.length === 0,
     extraDirs: dirs,
     project: project ? cwd : null,
   });

@@ -17,6 +17,7 @@ import { preflightStyles } from "../lib/preflight.js";
 import { resolveProfiles } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { openScreen } from "../lib/screen.js";
+import { screenshotExtension, screenshotOptions } from "../lib/screenshots.js";
 import { widthRangeFindings, widthSweepProfiles } from "../lib/width-sweep.js";
 import { expandCollapsibles } from "../probes/expand.js";
 import { measureFixedLayers } from "../probes/fixed-layers.js";
@@ -198,7 +199,8 @@ async function sweepOne({ browser, engine, route, profile, firstProfile, config,
     result.screenshots = await scrollThrough(page, {
       maxSteps: config.maxScrollSteps,
       screenshots: screenshots ? config.screenshotsPerRoute : 0,
-      pathFor: (step) => join(shotDir, `${prefix}-${String(step).padStart(2, "0")}.png`),
+      pathFor: (step) => join(shotDir, `${prefix}-${String(step).padStart(2, "0")}${screenshotExtension(config)}`),
+      shotOptions: screenshotOptions(config),
       // Lazy sections mount while scrolling; rewrite their text too.
       afterStep: config.pseudoLocale ? () => applyTextVariant(page, config.pseudoLocale) : undefined,
     });
@@ -288,10 +290,11 @@ async function measureExpanded(page, config) {
  * Scrolls in viewport-sized steps so IntersectionObserver reveals and lazy
  * sections actually mount. Never `fullPage: true` on a cold page: it does not
  * fire the observers and captures a page with a blank middle.
+ * `shotOptions` are extra page.screenshot() options (format; see lib/screenshots.js).
  *
  * @returns {Promise<string[]>} screenshot paths
  */
-export async function scrollThrough(page, { maxSteps, screenshots = 0, pathFor, afterStep }) {
+export async function scrollThrough(page, { maxSteps, screenshots = 0, pathFor, shotOptions = {}, afterStep }) {
   const viewportHeight = page.viewportSize()?.height ?? 800;
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
   const steps = Math.min(maxSteps, Math.max(1, Math.ceil(total / viewportHeight)));
@@ -302,7 +305,7 @@ export async function scrollThrough(page, { maxSteps, screenshots = 0, pathFor, 
     if (afterStep) await afterStep();
     if (i < screenshots) {
       const path = pathFor(i + 1);
-      await page.screenshot({ path });
+      await page.screenshot({ path, ...shotOptions });
       shots.push(path);
     }
   }

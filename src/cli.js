@@ -8,7 +8,8 @@ import { runInit } from "./commands/init.js";
 import { runInstall, runUninstall } from "./commands/install.js";
 import { runLayout } from "./commands/layout.js";
 import { runDiscover, runLinks } from "./commands/links.js";
-import { runLogin } from "./commands/login.js";
+import { CONFIG_SOURCE, runLogin } from "./commands/login.js";
+import { runMerge } from "./commands/merge.js";
 import { runPerf } from "./commands/perf.js";
 import { runRedirects } from "./commands/redirects.js";
 import { runSecurity } from "./commands/security.js";
@@ -20,6 +21,7 @@ import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
+import { UsageError } from "./lib/usage-error.js";
 import { readPackageVersion } from "./lib/version.js";
 
 export const HELP = `qa-sweep — evidence-first QA for web apps, plus a portable agent skill.
@@ -38,6 +40,8 @@ Setup
                                                --scripted); saves cookies for authenticated sweeps
   qa-sweep discover [url] [--write routes.json] list routes from sitemap.xml + crawl
   qa-sweep rules                               list every rule id with its default severity
+  qa-sweep merge <dir…> --out <dir>            combine sliced runs (each with its own --out) into one
+                                               report: rows dedupe per screen, coverage is recomputed
 
 Checks (each writes Markdown, JSON and the run-wide HTML/JUnit/SARIF reports)
   qa-sweep layout [url]                        routes × device profiles: overflow, tap targets, iOS zoom,
@@ -71,7 +75,10 @@ Options
       --no-screenshots        measure only (much faster on re-checks)
       --screenshot-format <f> png | jpeg (layout and states screenshots)
       --update                visual: accept the current screenshots as baselines
-      --summary               one console line per section instead of every finding
+      --summary               compact console: totals per rule, worst findings, every NOT audited
+                              screen and the report paths (default when stdout is not a terminal,
+                              or with QA_SWEEP_SUMMARY=1)
+      --full                  print every finding (also QA_SWEEP_SUMMARY=0)
       --expand                layout: open disclosure widgets before measuring
       --widths <from-to:step> layout: measure every width in the range, e.g. 320-1600:20
       --scroll-stops <list>   layout: scroll positions measured, e.g. 0,0.5,1
@@ -82,7 +89,8 @@ Options
   -h, --help                  show this help
   -v, --version               show the version
 
-Exit codes: 0 clean · 1 findings at or above --fail-on · 2 usage, config or setup problem.
+Exit codes: 0 clean · 1 findings at or above --fail-on · 2 usage, config or setup problem
+            · 3 internal error (a qa-sweep bug: rerun with QA_SWEEP_DEBUG=1 and report it).
 Docs: https://github.com/matheusbgodoi/qa-sweep`;
 
 const OPTIONS = {
@@ -103,6 +111,7 @@ const OPTIONS = {
   "screenshot-format": { type: "string" },
   update: { type: "boolean" },
   summary: { type: "boolean" },
+  full: { type: "boolean" },
   expand: { type: "boolean" },
   widths: { type: "string" },
   "scroll-stops": { type: "string" },
@@ -144,10 +153,13 @@ const CHECK_RUNNERS = {
 
 /**
  * @param {string[]} argv arguments after the executable
- * @param {{ log?: (line: string) => void, cwd?: string, env?: Record<string, string | undefined> }} [io]
+ * @param {{ log?: (line: string) => void, cwd?: string, env?: Record<string, string | undefined>, stdoutIsTTY?: boolean }} [io]
  * @returns {Promise<number>} exit code
  */
-export async function main(argv, { log = console.log, cwd = process.cwd(), env = process.env } = {}) {
+export async function main(
+  argv,
+  { log = console.log, cwd = process.cwd(), env = process.env, stdoutIsTTY = Boolean(process.stdout.isTTY) } = {},
+) {
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -166,8 +178,9 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
     return values.help ? 0 : 2;
   }
 
-  const config = async () => {
-    const built = await buildConfig(values, args[0], cwd, env);
+  const config = async (url = args[0]) => {
+    const built = await buildConfig(values, url, cwd, env);
+    built.consoleOutput = consoleOutputFor(values, env, built.consoleOutput, stdoutIsTTY);
     for (const warning of built[CLI_SCOPE].warnings) log(`! config: ${warning}`);
     return built;
   };
@@ -180,13 +193,26 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
       case "init":
         return runInit({ cwd, force: values.force, log });
       case "browsers":
-        return installBrowsers(args.length ? args : ["chromium", "webkit"], { withDeps: values["with-deps"] });
+        return installBrowsers(browserNames(args), { withDeps: values["with-deps"] });
       case "rules":
         return printRules(log);
+      case "merge":
+        return runMerge({
+          dirs: args,
+          out: values.out,
+          failOn: values["fail-on"],
+          reporters: values.reporter ? list(values.reporter) : undefined,
+          onlyNew: values["only-new"],
+          cwd,
+          log,
+          env,
+        });
       case "doctor":
         return await runDoctor(await config(), { log });
-      case "login":
-        return await runLogin(await config(), { log, cwd, ...loginOptions(values) });
+      case "login": {
+        const options = loginOptions(values);
+        return await runLogin(await config(), { log, cwd, ...options });
+      }
       case "discover":
         return await runDiscover(await config(), { log, write: values.write && resolve(cwd, values.write) });
       case "states":
@@ -198,9 +224,7 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
           log("content-diff needs <baseline-url> <candidate-url>");
           return 2;
         }
-        const resolved = await buildConfig(values, undefined, cwd, env);
-        for (const warning of resolved[CLI_SCOPE].warnings) log(`! config: ${warning}`);
-        return await runContentDiff(resolved, { baselineUrl: args[0], candidateUrl: args[1], log });
+        return await runContentDiff(await config(undefined), { baselineUrl: args[0], candidateUrl: args[1], log });
       }
       case "all":
         return await runAll(await config(), { log, update: values.update, only: list(values.only) });
@@ -212,12 +236,52 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
       }
     }
   } catch (error) {
-    if (error instanceof ConfigError || error instanceof SetupError) {
-      log(error.message);
-      return 2;
-    }
-    throw error;
+    return handleCliError(error, { log, env });
   }
+}
+
+const EXPECTED_ERRORS = [ConfigError, SetupError, UsageError];
+
+/**
+ * Maps an error to the exit-code contract: usage, config and setup problems
+ * print their message and exit 2; anything else is a bug in qa-sweep: one
+ * line plus where to report it (the stack only with QA_SWEEP_DEBUG=1), exit 3.
+ *
+ * @param {unknown} error
+ * @param {{ log: (line: string) => void, env: Record<string, string | undefined> }} io
+ * @returns {number}
+ */
+export function handleCliError(error, { log, env }) {
+  if (EXPECTED_ERRORS.some((ErrorClass) => error instanceof ErrorClass)) {
+    log(/** @type {Error} */ (error).message);
+    return 2;
+  }
+  const debug = env.QA_SWEEP_DEBUG === "1";
+  const summary = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  log(debug && error instanceof Error && error.stack ? error.stack : `✗ Internal error: ${summary}`);
+  log(
+    `  This is a qa-sweep bug. Please report a bug at https://github.com/matheusbgodoi/qa-sweep/issues` +
+      (debug ? "" : " (rerun with QA_SWEEP_DEBUG=1 for the stack trace)."),
+  );
+  return 3;
+}
+
+/**
+ * "full" or "summary" console output: --full wins, then --summary or
+ * QA_SWEEP_SUMMARY=1/0, then a config that asks for summary; otherwise summary
+ * when stdout is not a terminal (agents, CI logs) and full on a terminal.
+ *
+ * @param {Record<string, any>} values parsed flags
+ * @param {Record<string, string | undefined>} env
+ * @param {"full"|"summary"} configured config.consoleOutput
+ * @param {boolean} stdoutIsTTY
+ */
+export function consoleOutputFor(values, env, configured, stdoutIsTTY) {
+  if (values.full) return "full";
+  if (values.summary || env.QA_SWEEP_SUMMARY === "1") return "summary";
+  if (env.QA_SWEEP_SUMMARY === "0") return "full";
+  if (configured === "summary") return "summary";
+  return stdoutIsTTY ? "full" : "summary";
 }
 
 /** Runs the configured checks into one run, so HTML/JUnit/SARIF cover everything. */
@@ -242,16 +306,38 @@ function printRules(log) {
   return 0;
 }
 
-/** Login-only flags: options for runLogin, never config keys. */
-function loginOptions(values) {
+/** Login-only flags: options for runLogin, never config keys. Throws UsageError on a bad value. */
+export function loginOptions(values) {
+  const route = values.route;
+  if (route !== undefined && !route.startsWith("/")) throw new UsageError(`--route must start with /, got "${route}"`);
+  const timeoutMs = values.timeout === undefined ? undefined : Number(values.timeout);
+  if (timeoutMs !== undefined && !(Number.isInteger(timeoutMs) && timeoutMs > 0))
+    throw new UsageError(`--timeout must be a positive number of milliseconds, got "${values.timeout}"`);
+  const untilUrl = values["until-url"];
+  if (untilUrl !== undefined) {
+    try {
+      new RegExp(untilUrl);
+    } catch (error) {
+      throw new UsageError(`--until-url is not a valid regular expression: ${error.message}`);
+    }
+  }
   return {
     out: values["storage-state"],
-    route: values.route,
-    untilUrl: values["until-url"],
+    route,
+    untilUrl,
     untilCookie: values["until-cookie"],
-    timeoutMs: values.timeout === undefined ? undefined : Number(values.timeout),
+    timeoutMs,
     scripted: Boolean(values.scripted),
   };
+}
+
+const ENGINES = ["chromium", "webkit"];
+
+/** `qa-sweep browsers [chromium] [webkit]`: both by default; anything else is a usage error. */
+function browserNames(args) {
+  const unknown = args.filter((name) => !ENGINES.includes(name));
+  if (unknown.length) throw new UsageError(`Unknown browser(s): ${unknown.join(", ")}. Use: chromium, webkit`);
+  return args.length ? args : ENGINES;
 }
 
 function installOptions(values) {
@@ -313,6 +399,7 @@ export async function buildConfig(values, url, cwd, env = process.env) {
     checksFromCli: Boolean(values.checks),
     warnings,
   };
+  config[CONFIG_SOURCE] = source;
   return config;
 }
 

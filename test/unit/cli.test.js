@@ -45,7 +45,7 @@ describe("cli", () => {
     assert.equal(await main(["init"], { ...capture(), cwd }), 0);
     const written = JSON.parse(readFileSync(join(cwd, "qa-sweep.config.json"), "utf8"));
     assert.doesNotThrow(() => mergeConfig(written));
-    assert.equal(await main(["init"], { ...capture(), cwd }), 1, "refuses to overwrite without --force");
+    assert.equal(await main(["init"], { ...capture(), cwd }), 2, "refuses to overwrite without --force");
   });
 
   it("reports config errors with exit code 2 instead of a stack trace", async () => {

@@ -54,7 +54,12 @@ describe("resolveTargets", () => {
     symlinkSync(join(home, ".claude/skills"), join(home, "linked-skills"));
     const separate = join(home, ".claude-work");
     mkdirSync(separate);
-    const shared = resolveTargets({ home, env: { CLAUDE_CONFIG_DIR: home }, extraDirs: [join(home, "linked-skills")] });
+    const shared = resolveTargets({
+      home,
+      env: { CLAUDE_CONFIG_DIR: home },
+      agents: ["claude"],
+      extraDirs: [join(home, "linked-skills")],
+    });
     assert.equal(shared.length, 2, "the symlinked folder is the same as ~/.claude/skills");
     const distinct = resolveTargets({ home, env: { CLAUDE_CONFIG_DIR: separate } });
     assert.deepEqual(
@@ -101,7 +106,7 @@ describe("runInstall / runUninstall", () => {
   it("never overwrites a folder it did not install unless forced", () => {
     const home = fakeHome(".claude/skills/qa-sweep");
     writeFileSync(join(home, ".claude/skills/qa-sweep/SKILL.md"), "mine");
-    assert.equal(runInstall({ home, env: {}, log: silent }), 1);
+    assert.equal(runInstall({ home, env: {}, log: silent }), 2);
     assert.equal(readFileSync(join(home, ".claude/skills/qa-sweep/SKILL.md"), "utf8"), "mine");
     runUninstall({ home, env: {}, log: silent });
     assert.equal(readFileSync(join(home, ".claude/skills/qa-sweep/SKILL.md"), "utf8"), "mine");

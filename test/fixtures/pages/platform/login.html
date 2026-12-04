@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in or sign up</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 24px; grid-template-columns: 1fr 1fr; }
+  input, button { display: block; width: 100%; min-height: 48px; font-size: 16px; margin-bottom: 8px; }
+</style></head>
+<body><main>
+  <!-- Two forms on one page (the qa-layout trap): the FIRST visible submit is sign-up, so targets must be scoped. -->
+  <form id="signup" method="post" action="/platform/signup">
+    <h2>Create an account</h2>
+    <label>Email <input name="email" type="email"></label>
+    <label>Password <input name="password" type="password"></label>
+    <button type="submit">Create account</button>
+  </form>
+  <form id="login" method="post" action="/platform/session">
+    <h2>Sign in</h2>
+    <label>Email <input name="email" type="email"></label>
+    <label>Password <input name="password" type="password"></label>
+    <button type="submit">Sign in</button>
+  </form>
+</main></body>
+</html>

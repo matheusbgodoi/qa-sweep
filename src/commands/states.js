@@ -19,6 +19,7 @@ import { STATE_PROFILES, viewportContextOptions, withOrientation } from "../lib/
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 import { openScreen } from "../lib/screen.js";
+import { screenshotExtension, screenshotOptions } from "../lib/screenshots.js";
 import { locate, runSteps } from "../lib/state-steps.js";
 import { installInteractionObserver } from "../probes/interaction-latency.js";
 import { measureActionReach, measureLayer } from "../probes/layer-probe.js";
@@ -347,8 +348,8 @@ async function keyboardPass(page, layer, scenario, mode, probeOptions) {
 async function takeScreenshot(page, config, scenario, engine, profile, result) {
   const shotDir = join(config.outDir, "states", scenario.name);
   mkdirSync(shotDir, { recursive: true });
-  result.screenshot = join(shotDir, `${engine}-${profile.name}.png`);
-  await page.screenshot({ path: result.screenshot });
+  result.screenshot = join(shotDir, `${engine}-${profile.name}${screenshotExtension(config)}`);
+  await page.screenshot({ path: result.screenshot, ...screenshotOptions(config) });
 }
 
 /**

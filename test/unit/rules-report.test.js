@@ -110,6 +110,7 @@ describe("recordSection / finalizeRun", () => {
       notAudited: 0,
       failed: 0,
       resolved: 0,
+      waived: 0,
     });
     assert.match(readFileSync(join(dir, "layout-chromium.md"), "utf8"), /layout\/overflow/);
 
@@ -123,7 +124,7 @@ describe("recordSection / finalizeRun", () => {
     const sarif = JSON.parse(readFileSync(join(dir, "qa-sweep.sarif"), "utf8"));
     assert.equal(sarif.version, "2.1.0");
     assert.equal(sarif.runs[0].results[0].ruleId, "layout/overflow");
-    assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "index");
+    assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "./");
   });
 
   it("returns 0 when nothing reaches failOn", () => {
