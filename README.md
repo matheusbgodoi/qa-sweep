@@ -179,6 +179,7 @@ after animations and transitions settle. A finding first seen below the top says
 | `layout/tap-target` | A control under 24 px (`minTapTargetAA`, WCAG 2.5.8) on a **touch** profile that is also too close to another target for the spacing exception. Links in running text are ignored; a checkbox inside a big label gets the label's area. |
 | `layout/tap-target-advisory` | *(info)* Passes WCAG 2.5.8 but is under `minTapTarget` (44 px, Apple HIG / WCAG 2.5.5 AAA). |
 | `layout/obscured-control` | A hit-test at the centre of a control lands on a banner, floating button or badge that scrolling cannot move away. |
+| `layout/invisible-cover` | The centre of a control hits an element nobody sees (opacity 0): not hidden, but a tap reaches the invisible element (info). |
 | `layout/overlapping-targets` | On touch profiles, tapping the centre of one control hits another. |
 | `layout/fixed-bar-detached` / `layout/fixed-layers-too-tall` | A bottom sticky bar that comes loose between scroll stops; fixed layers eating more than 35 % of a phone screen (or one layer over 25 %: pre-dismiss consent banners). |
 | `layout/split-number` / `layout/truncated-value` | An amount, number or date split over two lines, or cut by an ellipsis. |

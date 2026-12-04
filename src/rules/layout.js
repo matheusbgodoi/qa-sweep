@@ -36,6 +36,10 @@ export const LAYOUT_RULES = Object.freeze({
     severity: "error",
     help: "A hit-test at the centre of a control lands on a fixed, sticky or positioned layer (banner, floating button, badge) that scrolling cannot move away.",
   },
+  "layout/invisible-cover": {
+    severity: "info",
+    help: "The hit-test at the centre of a control lands on an element nobody sees (opacity 0 on it or an ancestor, e.g. a faded-out menu or language select). It does not hide the control, but a tap there reaches the invisible element: check that it has pointer-events: none or is removed when hidden.",
+  },
   "layout/overlapping-targets": {
     severity: "warning",
     help: "On a touch profile, tapping the centre of one control hits a different control (overlapping tap targets).",

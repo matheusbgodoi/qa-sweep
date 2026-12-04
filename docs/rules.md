@@ -40,6 +40,7 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
 | `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
 | `layout/obscured-control` | error | A hit-test at the centre of a control lands on a fixed, sticky or positioned layer (banner, floating button, badge) that scrolling cannot move away. |
+| `layout/invisible-cover` | info | The hit-test at the centre of a control lands on an element nobody sees (opacity 0 on it or an ancestor, e.g. a faded-out menu or language select). It does not hide the control, but a tap there reaches the invisible element: check that it has pointer-events: none or is removed when hidden. |
 | `layout/overlapping-targets` | warning | On a touch profile, tapping the centre of one control hits a different control (overlapping tap targets). |
 | `layout/fixed-bar-detached` | warning | A bottom sticky bar that stuck to its edge at one scroll position drifts away from it at another, or a fixed bar changes its gap to the edge. |
 | `layout/fixed-layers-too-tall` | warning | On a touch profile, fixed/sticky layers cover more than `layout.fixedLayerMaxRatio` of the viewport, or one layer covers more than 25 % of it. |

@@ -9,6 +9,8 @@
  *   only when no scroll position shows it whole and uncovered (at the end of the
  *   page under a tab bar, at the top under a header) — every control passes
  *   under a tab bar while scrolling, which is how tab bars work.
+ * - invisible cover: the centre hits an element nobody sees (opacity 0 on it
+ *   or an ancestor) — not an obscured control, but a tap there reaches it.
  * - overlapping (touch): the centre hits another interactive element in the flow.
  *
  * Light DOM only: `elementFromPoint` stops at shadow hosts.
@@ -73,6 +75,7 @@ export function measureHitTest({ ignoreSelectors, controlSelector }) {
 
   const obscured = [];
   const overlapping = [];
+  const invisibleCovers = [];
   for (const el of document.querySelectorAll(controlSelector)) {
     const rect = el.getBoundingClientRect();
     if (rect.width < 4 || rect.height < 4) continue;
@@ -85,6 +88,11 @@ export function measureHitTest({ ignoreSelectors, controlSelector }) {
     if (!centre || belongsTo(el, centre)) continue;
 
     const cover = layout.paintedLayerOf(centre);
+    if (dom.isInvisible(centre) || (cover && dom.isInvisible(cover))) {
+      // Nothing a user sees covers the control, but a tap there reaches the invisible element.
+      invisibleCovers.push({ target: dom.label(el), by: dom.label(centre) });
+      continue;
+    }
     if (cover && !cover.contains(el)) {
       const inFlow = !layout.pinnedLayerOf(el);
       const pinnedCover = layout.isPinned(getComputedStyle(cover));
@@ -96,5 +104,5 @@ export function measureHitTest({ ignoreSelectors, controlSelector }) {
     const other = centre.closest(controlSelector);
     if (other && !related(el, other)) overlapping.push({ target: dom.label(el), other: dom.label(other) });
   }
-  return { obscured, overlapping };
+  return { obscured, overlapping, invisibleCovers };
 }

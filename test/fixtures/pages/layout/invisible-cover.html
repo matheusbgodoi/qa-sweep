@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invisible layer over the logo</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; z-index: 5; }
+  .logo { position: absolute; left: 16px; top: 8px; display: block; width: 111px; height: 44px; overflow: hidden; }
+  .logo span { display: block; width: 44px; height: 44px; background: #b5451b; }
+  /* A collapsed language switcher: its wrapper is faded out, the select still sits over the logo's centre. */
+  .lang { position: absolute; left: 56px; top: 8px; opacity: 0; }
+  .lang select { width: 39px; height: 44px; position: relative; z-index: 2; }
+  main { padding: 80px 16px 16px; }
+</style></head>
+<body>
+<header><a class="logo" href="/" aria-label="Home"><span></span></a><div class="lang"><select aria-label="Language"><option>En</option><option>Pt</option></select></div></header>
+<main><h1>Invisible cover</h1><p>The header logo has an invisible select over its centre.</p></main>
+</body></html>

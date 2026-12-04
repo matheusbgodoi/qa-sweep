@@ -153,6 +153,15 @@ describe("layout: planted defects", () => {
     }
   });
 
+  it("an invisible (opacity 0) layer over a control is info, never layout/obscured-control", async () => {
+    const rows = await sweep(["/layout/invisible-cover"]);
+    for (const row of rows) {
+      assert.deepEqual(rulesOf(row), ["layout/invisible-cover"], describeRow(row));
+      assert.equal(row.findings[0].severity, "info");
+      assert.match(row.findings[0].message, /invisible select .* over a\.logo/);
+    }
+  });
+
   it("hit-tests a cookie banner stacked above the tab bar", async () => {
     const rows = await sweep(["/layout/banner-above-tabbar"]);
     for (const row of rows) {

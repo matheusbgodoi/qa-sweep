@@ -124,6 +124,11 @@ function stopFindings(m, { touch, fixedLayerMaxRatio }) {
       (t) => `still covered by ${m.bottomBar ?? "a fixed bar"} at the end of scroll: ${t.target} (+${t.overlap}px)`,
     ),
     ...each(m.obscured, "layout/obscured-control", (t) => `covered by ${t.by}: ${t.target} (${t.points}/5 hit points)`),
+    ...each(
+      m.invisibleCovers,
+      "layout/invisible-cover",
+      (t) => `an invisible ${t.by} sits over ${t.target}: a tap on its centre reaches the invisible element`,
+    ),
     ...each(m.clippedText, "layout/clipped-text", (t) => `text clipped without ellipsis: ${t.target} -${t.cut}px`),
     ...each(m.truncatedValues, "layout/truncated-value", (t) => `value truncated: ${t.target} (full: ${t.text})`),
     ...each(m.splitNumbers, "layout/split-number", (t) => `«${t.text}» split across lines: ${t.target}`),
