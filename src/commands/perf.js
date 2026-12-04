@@ -9,12 +9,30 @@ import {
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { devBuildRow, failureMessage, notAuditedFinding } from "../lib/findings.js";
-import { detectDevBuild } from "../lib/network-ledger.js";
+import { detectDevBuild, recordNetwork } from "../lib/network-ledger.js";
 import { preflightStyles } from "../lib/preflight.js";
 import { PERF_PROFILES, viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 import { openScreen } from "../lib/screen.js";
+import { inspectImages, withoutVectorImages } from "../perf/images.js";
+import { gateLocal, isLocalBaseUrl, networkFindings } from "../perf/network-rules.js";
+import { movedControlFindings, worstWindow } from "../perf/shifts.js";
+import {
+  clsSources,
+  fmtMs,
+  lcpBreakdown,
+  lcpFindings,
+  medianSample,
+  perfFindings,
+  renderBlockingFindings,
+  serverTiming,
+  summarize,
+  totalBlockingTime,
+} from "../perf/summary.js";
+import { installVitalsObserver } from "../perf/vitals-observer.js";
+
+export { perfFindings, summarize };
 
 /**
  * DevTools "Slow 4G" + 4x CPU — the values Lighthouse uses when it applies
@@ -22,13 +40,15 @@ import { openScreen } from "../lib/screen.js";
  * 675 Kbps up.
  */
 export const MOBILE_THROTTLING = { latencyMs: 562.5, downloadKbps: 1474.56, uploadKbps: 675, cpuSlowdown: 4 };
-const POOR = { lcpMs: 4000, cls: 0.25, tbtMs: 600, fcpMs: 3000 };
 
 /**
- * Lab performance: LCP, CLS, FCP and TBT (the lab proxy for INP), page weight,
- * oversized images and images without dimensions. Chromium only — throttling
- * uses the Chrome DevTools Protocol. Reports the median of `perf.runs` loads,
- * each in a fresh context (cold cache).
+ * Lab performance: LCP (with its element and breakdown), CLS (with what
+ * moved), FCP, TBT (the lab proxy for INP), server response, page weight,
+ * image heuristics and, with `perf.diagnostics`, network diagnostics (cache
+ * policy, compression, script weight, legacy formats, preconnects,
+ * render-blocking). Chromium only — throttling uses the Chrome DevTools
+ * Protocol. Reports the median of `perf.runs` loads, each in a fresh context
+ * (cold cache).
  *
  * Lab numbers are for regressions and budgets, not a substitute for field data
  * (CrUX / RUM), where INP can actually be measured.
@@ -45,6 +65,7 @@ export function runPerf(config, io = {}) {
     log(`→ perf · chromium · ${routes.length} route(s) × ${profiles.length} profile(s) × ${config.perf.runs} run(s)`);
     const browser = await createResilientBrowser("chromium", { run });
     const rows = [];
+    const reported = new Set();
     let devEvidence = null;
     try {
       await preflightStyles(run, "chromium", browser, config);
@@ -52,38 +73,9 @@ export function runPerf(config, io = {}) {
       for (const route of routes) {
         for (const profile of profiles) {
           const throttled = config.perf.throttling === "mobile" ? profile.touch : false;
-          const samples = [];
-          let failure = null;
-          let screen = null;
-          for (let i = 0; i < config.perf.runs; i++) {
-            try {
-              // The first sample goes through the wrong-screen guard; a screen that is not the route is not measured again.
-              const sample = await measureOnce({ browser, route, profile, throttled, devices, config, guard: i === 0 });
-              if (i === 0) screen = sample.screen;
-              if (screen && !screen.audited) break;
-              devEvidence ??= sample.devEvidence;
-              samples.push(sample.metrics);
-            } catch (error) {
-              failure = failureMessage(error);
-              break;
-            }
-          }
-          const notAudited = screen && !screen.audited;
-          const metrics = failure || notAudited ? null : summarize(samples);
-          rows.push({
-            heading: `${route} @ ${profile.name}${throttled ? " (Slow 4G, 4x CPU)" : ""}`,
-            route,
-            profile: profile.name,
-            engine: "chromium",
-            url: joinUrl(config.baseUrl, route),
-            findings: notAudited
-              ? [notAuditedFinding(screen)]
-              : failure
-                ? [finding("run/failed", failure)]
-                : perfFindings(metrics, config.perf.budgets),
-            metrics,
-            raw: { samples },
-          });
+          const measured = await measureRow({ browser, route, profile, throttled, devices, config });
+          devEvidence ??= measured.devEvidence;
+          rows.push(perfRow({ route, profile, throttled, config, measured, reported }));
           onProgress(rows.length);
         }
       }
@@ -96,11 +88,94 @@ export function runPerf(config, io = {}) {
         log(
           `   ${row.heading}: LCP ${fmtMs(row.metrics.lcpMs)} · CLS ${row.metrics.cls.toFixed(3)} · TBT ${fmtMs(row.metrics.tbtMs)} · FCP ${fmtMs(row.metrics.fcpMs)} · ${Math.round(row.metrics.transferKb)} KB`,
         );
+    if (isLocalBaseUrl(config.baseUrl) && rows.some((row) => row.findings.some((f) => f.rule === "perf/uncompressed")))
+      log("   ! the local server sends no compression: transfer sizes are pessimistic");
     recordSection(run, { command: "perf", name: "perf", title: "Performance (lab, Chromium)", rows }, log);
   });
 }
 
-const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
+/** Loads one route × profile `perf.runs` times; the first load goes through the wrong-screen guard. */
+async function measureRow({ browser, route, profile, throttled, devices, config }) {
+  const samples = [];
+  const pages = [];
+  let screen = null;
+  let devEvidence = null;
+  for (let i = 0; i < config.perf.runs; i++) {
+    try {
+      const result = await measureOnce({ browser, route, profile, throttled, devices, config, guard: i === 0 });
+      if (i === 0) screen = result.screen;
+      // A screen that is not the route is not measured again.
+      if (screen && !screen.audited) break;
+      devEvidence ??= result.devEvidence;
+      samples.push(result.sample);
+      pages.push(result.page);
+    } catch (error) {
+      return { failure: failureMessage(error), screen, samples, pages, devEvidence };
+    }
+  }
+  return { failure: null, screen, samples, pages, devEvidence };
+}
+
+function perfRow({ route, profile, throttled, config, measured, reported }) {
+  const { failure, screen, samples, pages } = measured;
+  const row = {
+    heading: `${route} @ ${profile.name}${throttled ? " (Slow 4G, 4x CPU)" : ""}`,
+    route,
+    profile: profile.name,
+    engine: "chromium",
+    url: joinUrl(config.baseUrl, route),
+  };
+  if (screen && !screen.audited) return { ...row, findings: [notAuditedFinding(screen)], metrics: null, raw: {} };
+  if (failure) return { ...row, findings: [finding("run/failed", failure)], metrics: null, raw: { samples } };
+  const metrics = summarize(samples);
+  const representative = pages[samples.indexOf(medianSample(samples, "lcpMs"))];
+  const findings = rowFindings({ metrics, profile, config, page: representative, reported });
+  const { lcp, clsWindow, images, ...numbers } = metrics;
+  return {
+    ...row,
+    findings,
+    metrics: { ...numbers, lcpBreakdown: lcp?.breakdown ?? null },
+    raw: {
+      samples: samples.map(({ lcp: _lcp, clsWindow: _w, images: _i, ...sample }) => sample),
+      lcp,
+      clsSources: clsSources(clsWindow),
+      images,
+    },
+  };
+}
+
+/** Budget findings, shift attribution and (with perf.diagnostics) the diagnostics of the representative load. */
+function rowFindings({ metrics, profile, config, page, reported }) {
+  const local = isLocalBaseUrl(config.baseUrl);
+  const budgets = config.perf.budgets;
+  const findings = [
+    ...perfFindings(metrics, budgets, { touch: profile.touch }),
+    ...movedControlFindings(metrics.clsWindow?.shifts ?? [], "during load"),
+  ];
+  if (!config.perf.diagnostics) return gateLocal(findings, local);
+  const fired = (rule) => findings.some((f) => f.rule === rule);
+  const firstPartyOrigins = config.network?.allowOrigins ?? [];
+  findings.push(
+    ...lcpFindings(metrics.lcp, { overBudget: fired("perf/lcp"), html: page.html }),
+    ...renderBlockingFindings(page.renderBlocking, {
+      fired: fired("perf/fcp") || fired("perf/lcp"),
+      baseUrl: config.baseUrl,
+      firstPartyOrigins,
+    }),
+  );
+  // Network findings describe a file, not a screen: each is reported once per section.
+  for (const f of networkFindings(page.ledger, {
+    baseUrl: config.baseUrl,
+    jsKb: budgets.jsKb,
+    preconnects: page.preconnects,
+  })) {
+    const key = `${f.rule}|${f.target}`;
+    if (f.rule !== "perf/js-weight" && reported.has(key)) continue;
+    reported.add(key);
+    findings.push(f);
+  }
+  return gateLocal(findings, local);
+}
 
 async function measureOnce({ browser, route, profile, throttled, devices, config, guard }) {
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config, {
@@ -124,8 +199,11 @@ async function measureOnce({ browser, route, profile, throttled, devices, config
       });
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: MOBILE_THROTTLING.cpuSlowdown });
     }
-    const requested = [];
-    page.on("request", (request) => requested.push({ url: request.url() }));
+    const ledger = recordNetwork(page, {
+      baseUrl: config.baseUrl,
+      firstPartyOrigins: config.network?.allowOrigins ?? [],
+      captureBody: (entry) => entry.resourceType === "document" && entry.firstParty,
+    });
     const loadConfig = {
       ...config,
       navigationTimeoutMs: Math.max(config.navigationTimeoutMs, throttled ? 90000 : 0),
@@ -134,146 +212,58 @@ async function measureOnce({ browser, route, profile, throttled, devices, config
     let screen = null;
     if (guard) screen = await openScreen(page, { route, config: loadConfig });
     else await gotoAndSettle(page, joinUrl(config.baseUrl, route), loadConfig);
-    if (screen && !screen.audited) return { screen, metrics: null, devEvidence: null };
+    if (screen && !screen.audited) return { screen, sample: null, page: null, devEvidence: null };
     // Quiet period so late long tasks and layout shifts are counted.
     await page.waitForTimeout(throttled ? 3000 : 1500);
     const vitals = await page.evaluate(() => window.__qaSweepVitals.snapshot());
     const images = await page.evaluate(inspectImages);
-    const dev = detectDevBuild(requested, screen?.devMarkers ?? {});
-    return { screen, metrics: { ...vitals, transferKb: transferBytes / 1024, images }, devEvidence: dev.evidence };
+    const entries = await ledger.entries();
+    const dev = detectDevBuild(entries, screen?.devMarkers ?? {});
+    return {
+      screen,
+      sample: toSample(vitals, { images: withoutVectorImages(images, entries), transferBytes, throttled }),
+      page: {
+        ledger: entries,
+        html: documentHtml(entries, page.url()),
+        renderBlocking: vitals.renderBlocking,
+        preconnects: vitals.preconnects,
+      },
+      devEvidence: dev.evidence,
+    };
   } finally {
     await context.close().catch(() => {});
   }
 }
 
-/**
- * Installed before any page script. Uses the same entry types as the
- * web-vitals library: largest-contentful-paint, layout-shift (session
- * windows: gap < 1 s, window ≤ 5 s), paint and longtask.
- */
-function installVitalsObserver() {
-  const state = { lcp: 0, fcp: 0, cls: 0, window: 0, windowStart: 0, lastShift: 0, longTasks: [] };
-  const observe = (type, callback) => {
-    try {
-      new PerformanceObserver((list) => list.getEntries().forEach(callback)).observe({ type, buffered: true });
-    } catch {
-      /* entry type not supported by this engine */
-    }
-  };
-  observe("largest-contentful-paint", (e) => {
-    state.lcp = e.renderTime || e.loadTime || e.startTime;
-  });
-  observe("paint", (e) => {
-    if (e.name === "first-contentful-paint") state.fcp = e.startTime;
-  });
-  observe("layout-shift", (e) => {
-    if (e.hadRecentInput) return;
-    if (state.window && e.startTime - state.lastShift < 1000 && e.startTime - state.windowStart < 5000) {
-      state.window += e.value;
-    } else {
-      state.window = e.value;
-      state.windowStart = e.startTime;
-    }
-    state.lastShift = e.startTime;
-    state.cls = Math.max(state.cls, state.window);
-  });
-  observe("longtask", (e) => state.longTasks.push({ start: e.startTime, duration: e.duration }));
-  Object.defineProperty(window, "__qaSweepVitals", {
-    value: {
-      snapshot: () => ({
-        lcpMs: state.lcp,
-        fcpMs: state.fcp,
-        cls: state.cls,
-        // TBT: blocking portion (> 50 ms) of long tasks after first contentful paint.
-        tbtMs: state.longTasks
-          .filter((t) => t.start >= state.fcp)
-          .reduce((sum, t) => sum + Math.max(0, t.duration - 50), 0),
-      }),
-    },
-  });
-}
-
-/** Runs inside the page: images much larger than displayed, and images without dimensions. */
-function inspectImages() {
-  const dpr = window.devicePixelRatio || 1;
-  const label = (img) => (img.currentSrc || img.src || "").split("?")[0].split("/").slice(-1)[0].slice(0, 60) || "img";
-  const oversized = [];
-  const withoutDimensions = [];
-  for (const img of document.images) {
-    const rect = img.getBoundingClientRect();
-    if (!img.complete || rect.width < 2 || rect.height < 2 || !img.naturalWidth) continue;
-    const needed = rect.width * dpr;
-    if (img.naturalWidth > needed * 1.5 && img.naturalWidth - needed > 200)
-      oversized.push({ target: label(img), natural: img.naturalWidth, displayed: Math.round(rect.width), dpr });
-    const style = getComputedStyle(img);
-    const hasAttributes = img.hasAttribute("width") && img.hasAttribute("height");
-    const hasAspect = style.aspectRatio && style.aspectRatio !== "auto";
-    const sizedByCss = style.position === "absolute" || style.objectFit !== "fill";
-    if (!hasAttributes && !hasAspect && !sizedByCss) withoutDimensions.push({ target: label(img) });
-  }
-  return { oversized: oversized.slice(0, 5), withoutDimensions: withoutDimensions.slice(0, 5) };
-}
-
-/** Median of each metric across runs; image lists come from the last run. */
-export function summarize(samples) {
-  const median = (values) => {
-    const sorted = [...values].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  };
-  const pick = (key) => median(samples.map((s) => s[key] ?? 0));
+/** One run's metrics and the details summarize() picks from the median runs. */
+function toSample(vitals, { images, transferBytes, throttled }) {
+  const clsWindow = worstWindow(vitals.shifts);
+  const lcp = vitals.lcp ? describeLcp(vitals.lcp, vitals.navigation) : null;
   return {
-    lcpMs: pick("lcpMs"),
-    fcpMs: pick("fcpMs"),
-    cls: pick("cls"),
-    tbtMs: pick("tbtMs"),
-    transferKb: pick("transferKb"),
-    images: samples.at(-1)?.images ?? { oversized: [], withoutDimensions: [] },
-    runs: samples.length,
+    lcpMs: vitals.lcp?.timeMs ?? 0,
+    fcpMs: vitals.fcpMs,
+    cls: clsWindow?.value ?? 0,
+    tbtMs: totalBlockingTime(vitals.longTasks, vitals.fcpMs),
+    transferKb: transferBytes / 1024,
+    ...serverTiming(vitals.navigation, throttled),
+    lcp,
+    clsWindow,
+    images,
   };
 }
 
-/**
- * Budget findings. Above "poor" (Core Web Vitals) the severity is raised to error.
- *
- * @param {ReturnType<typeof summarize>} m
- * @param {{ lcpMs: number, cls: number, tbtMs: number, fcpMs: number, pageWeightKb: number | null }} budgets
- */
-export function perfFindings(m, budgets) {
-  const out = [];
-  const over = (rule, value, budget, poor, text) => {
-    const target = rule.slice("perf/".length);
-    if (value > budget) out.push(finding(rule, text, value > poor ? { severity: "error", target } : { target }));
+function describeLcp(lcp, navigation) {
+  const file = lcp.url ? lcp.url.split(/[?#]/)[0].split("/").at(-1).slice(0, 60) || null : null;
+  return {
+    ...lcp,
+    file,
+    element: lcp.kind === "text" || !file ? (lcp.selector ?? lcp.tag) : `${lcp.tag ?? "element"} ${file}`,
+    breakdown: lcpBreakdown(lcp, navigation),
   };
-  over("perf/lcp", m.lcpMs, budgets.lcpMs, POOR.lcpMs, `LCP ${fmtMs(m.lcpMs)} > budget ${fmtMs(budgets.lcpMs)}`);
-  over("perf/cls", m.cls, budgets.cls, POOR.cls, `CLS ${m.cls.toFixed(3)} > budget ${budgets.cls}`);
-  over("perf/tbt", m.tbtMs, budgets.tbtMs, POOR.tbtMs, `TBT ${fmtMs(m.tbtMs)} > budget ${fmtMs(budgets.tbtMs)}`);
-  over(
-    "perf/fcp",
-    m.fcpMs,
-    budgets.fcpMs,
-    Number.POSITIVE_INFINITY,
-    `FCP ${fmtMs(m.fcpMs)} > budget ${fmtMs(budgets.fcpMs)}`,
-  );
-  if (budgets.pageWeightKb !== null && m.transferKb > budgets.pageWeightKb)
-    out.push(
-      finding("perf/page-weight", `transferred ${Math.round(m.transferKb)} KB > budget ${budgets.pageWeightKb} KB`, {
-        target: "page-weight",
-      }),
-    );
-  for (const img of m.images.oversized)
-    out.push(
-      finding(
-        "perf/oversized-image",
-        `${img.target}: ${img.natural}px wide, displayed at ${img.displayed}px (×${img.dpr} DPR)`,
-        { target: img.target },
-      ),
-    );
-  for (const img of m.images.withoutDimensions)
-    out.push(
-      finding("perf/image-without-dimensions", `${img.target} has no width/height or aspect-ratio`, {
-        target: img.target,
-      }),
-    );
-  return out;
+}
+
+/** The main document's HTML as the server sent it (null when not captured). */
+function documentHtml(entries, finalUrl) {
+  const document = entries.find((entry) => entry.resourceType === "document" && entry.url === finalUrl && entry.body);
+  return document?.body ?? null;
 }
