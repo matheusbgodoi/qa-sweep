@@ -295,6 +295,29 @@ describe("preflight", () => {
   });
 });
 
+describe("preflight with a stylesheet redirected to another origin", () => {
+  it("counts the unreadable cross-origin sheet as loaded and runs the sweep", async () => {
+    const dir = tmp();
+    const file = join(dir, "qa-sweep.config.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        baseUrl: server.baseUrl,
+        routes: ["/foundation/style-hop"],
+        screenshots: false,
+        networkIdleTimeoutMs: 300,
+        settleMs: 50,
+        profiles: { chromium: [LAPTOP] },
+        reporters: [],
+      }),
+    );
+    const lines = [];
+    const code = await main(["layout", "-c", file], { log: (l) => lines.push(l), cwd: dir, env: {} });
+    assert.doesNotMatch(lines.join("\n"), /Preflight/);
+    assert.notEqual(code, 2);
+  });
+});
+
 describe("preflight on a first route that does not load", () => {
   it("leaves the failure to the screen rows (exit 1), never an internal error (exit 3)", async () => {
     const dir = tmp();

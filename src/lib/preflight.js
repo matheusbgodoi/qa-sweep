@@ -93,7 +93,8 @@ function readStylesheets() {
     try {
       if (sheet.cssRules.length > 0) withRules++;
     } catch {
-      /* unreadable sheet: not ours to judge */
+      // Same-origin href, cross-origin response (redirected to a CDN): it loaded, its rules are just unreadable.
+      withRules++;
     }
   }
   return { linked, withRules };

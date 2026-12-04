@@ -69,6 +69,16 @@ export default async function foundationRoutes(req, res, url, ctx) {
     );
     return true;
   }
+  if (path === "/foundation/style-hop") {
+    // The only stylesheet is same-origin by its href but 302s to the alt origin (a CDN): styled, yet unreadable.
+    const sheet = `/hop?to=${encodeURIComponent(`${ctx.altOrigin}/style.css`)}`;
+    html(
+      res,
+      200,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Styled from a CDN</title><link rel="stylesheet" href="${sheet}"></head><body><main><h1>Styled</h1><p>The stylesheet comes from another origin after a redirect.</p></main></body></html>`,
+    );
+    return true;
+  }
   if (path === "/foundation/fetch-fail") {
     html(res, 200, page("Fetch fails", '<h1>Orders</h1><p>Loading orders.</p><script>fetch("/api/fail")</script>'));
     return true;
