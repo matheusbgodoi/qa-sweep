@@ -100,8 +100,22 @@ export function reflowOverflow() {
   const root = document.documentElement;
   const vw = root.clientWidth;
   const clips = (el) => ["hidden", "clip"].includes(getComputedStyle(el).overflowX);
-  const result = { width: root.scrollWidth, horizontal: root.scrollWidth > vw + 1, cut: [] };
-  if (result.horizontal || !(clips(root) || (document.body && clips(document.body)))) return result;
+  const result = {
+    width: root.scrollWidth,
+    clientWidth: vw,
+    horizontal: root.scrollWidth > vw + 1,
+    widest: null,
+    cut: [],
+  };
+  if (result.horizontal) {
+    // Document order puts containers first: the outermost element that sticks out is the culprit.
+    const widest = [...(document.body?.querySelectorAll("*") ?? [])].find(
+      (el) => el.getBoundingClientRect().right > vw + 1 && !dom.isInvisible(el),
+    );
+    result.widest = widest ? dom.label(widest, { classes: 2, text: 24 }) : null;
+    return result;
+  }
+  if (!(clips(root) || (document.body && clips(document.body)))) return result;
 
   const MEDIA = new Set(["IMG", "VIDEO", "CANVAS", "SVG", "svg", "TABLE", "INPUT", "SELECT", "TEXTAREA", "IFRAME"]);
   const carriesContent = (el) =>

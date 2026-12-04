@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow with a min-width wrapper</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  /* 320px wide exactly: with a classic scrollbar the client area is narrower, so the page scrolls sideways. */
+  .page-wrapper { min-width: 320px; padding: 16px; }
+  .tall { height: 1200px; }
+</style></head>
+<body><div class="page-wrapper">
+  <h1>Min-width layout</h1>
+  <p class="tall">A page that refuses to get narrower than 320px.</p>
+</div></body></html>

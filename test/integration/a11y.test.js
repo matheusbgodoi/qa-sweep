@@ -343,6 +343,19 @@ describe("a11y check", () => {
     assert.match(reflow[0].message, /cut off by overflow-x: hidden .*p\.wide/);
   });
 
+  it("explains a reflow scroll: page width, client width, the scrollbar and the widest element", async () => {
+    const config = configFor({
+      routes: ["/a11y/reflow-min-width"],
+      profiles: { a11y: [PHONE] },
+      a11y: { reflow: true },
+    });
+    const [reflow] = ofRule(await a11yFindings(config), "a11y/reflow");
+    assert.match(
+      reflow?.message ?? "",
+      /at 320 CSS px \(400% zoom\) the page is 320px wide in a 30\dpx client area \(a classic scrollbar takes 1\dpx\) and scrolls horizontally: widest is div\.page-wrapper/,
+    );
+  });
+
   it("walks the keyboard at narrow viewports on the first profile (D1, D70)", async () => {
     const config = configFor({
       routes: ["/a11y/collapsed-nav-640"],

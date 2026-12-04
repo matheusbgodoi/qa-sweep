@@ -325,6 +325,18 @@ async function addListenerProof(page, candidates) {
 }
 
 /**
+ * "the page is 320px wide in a 305px client area (a classic scrollbar takes
+ * 15px) and scrolls horizontally: widest is div.page-wrapper". The scrollbar
+ * is named because classicScrollbars emulates a full-width one; at a real
+ * 400 % zoom it takes about 4 CSS px.
+ */
+function reflowScrollMessage({ width, clientWidth, widest }) {
+  const scrollbar = REFLOW_VIEWPORT.width - clientWidth;
+  const bar = scrollbar > 0 ? ` (a classic scrollbar takes ${scrollbar}px)` : "";
+  return `at 320 CSS px (400% zoom) the page is ${width}px wide in a ${clientWidth}px client area${bar} and scrolls horizontally${widest ? `: widest is ${widest}` : ""}`;
+}
+
+/**
  * WCAG 1.4.10 in a desktop browser zoomed to 400 % (320×256 CSS px, not an
  * emulated phone): horizontal scrolling, or content cut off by html/body
  * `overflow-x: hidden`.
@@ -333,14 +345,7 @@ async function checkReflow({ browser, url, config }) {
   return withPage(browser, keyboardContextOptions(REFLOW_VIEWPORT), config, async (page) => {
     await gotoAndSettle(page, url, config);
     const reflow = await page.evaluate(reflowOverflow);
-    if (reflow.horizontal)
-      return [
-        finding(
-          "a11y/reflow",
-          `at 320 CSS px (400% zoom) the page is ${reflow.width}px wide and scrolls horizontally`,
-          { target: "viewport" },
-        ),
-      ];
+    if (reflow.horizontal) return [finding("a11y/reflow", reflowScrollMessage(reflow), { target: "viewport" })];
     if (reflow.cut.length)
       return [
         finding(
