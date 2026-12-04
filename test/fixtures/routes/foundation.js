@@ -39,6 +39,20 @@ export default async function foundationRoutes(req, res, url, ctx) {
     res.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
     return true;
   }
+  if (path === "/foundation/rate-limited" || path === "/foundation/rate-once") {
+    // rate-limited: always the rate-limit page; rate-once: only on the first hit of each ?key=.
+    const key = `GET ${path}${url.search}`;
+    hits[key] = (hits[key] ?? 0) + 1;
+    const limited = path === "/foundation/rate-limited" || hits[key] === 1;
+    html(
+      res,
+      200,
+      limited
+        ? page("Slow down", "<h1>Too many requests</h1><p>Please wait a minute and try again.</p>")
+        : page("Dashboard", "<h1>Dashboard</h1><p>Your projects and recent activity.</p>"),
+    );
+    return true;
+  }
   if (path === "/foundation/avatar") {
     // A same-origin image that 302s to the alt origin (an avatar behind a presigned bucket URL).
     const target = `${ctx.altOrigin}/foundation/alt/avatar.svg`;

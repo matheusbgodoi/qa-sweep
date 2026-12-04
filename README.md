@@ -517,7 +517,7 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `consoleOutput` | `full` | `summary` prints the compact console (see `--summary`). |
 | `profileSet` | `default` | `extended` adds Windows scaling, short laptop, tablet, iPad Pro, ultrawide and phone-landscape Chromium profiles. |
 | `expectRevision` | `null` | `{ url, json, equals }`: exit 2 unless the server reports this build (e.g. the commit you meant to test). |
-| `screen` | see below | The wrong-screen guard: `ready` / `readyByRoute` (app-shell selector), `readyTimeoutMs` (5000), `blockedText` (`[{ name, pattern, except? }]`), `minTextChars` (1), `expectStatus`, `allowRedirects`, `maxNotAuditedRatio` (0.5), `pageDelayMs`, `retry: { pattern, waitMs }` (reload once on a rate-limit page). |
+| `screen` | see below | The wrong-screen guard: `ready` / `readyByRoute` (app-shell selector), `readyTimeoutMs` (5000), `blockedText` (`[{ name, pattern, except? }]`), `minTextChars` (1), `expectStatus`, `allowRedirects`, `maxNotAuditedRatio` (0.5), `pageDelayMs`, `retry: { pattern, waitMs }` (reload once on a rate-limit page; still rate-limited after it → `run/not-audited`). |
 | `console` | `{ ignore: [], thirdParty: "info" }` | Regexes of console errors to ignore; severity of errors from third-party scripts (`off` drops them). |
 | `network` | `{ blockThirdParty: false, allowOrigins: [], block: [] }` | Abort third-party requests, extra first-party origins, URL regexes to abort. Blocked requests are never reported as failed. |
 

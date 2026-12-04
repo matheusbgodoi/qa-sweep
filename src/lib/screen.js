@@ -115,7 +115,8 @@ function readScreen(maxText) {
 
 /**
  * Decides from a snapshot whether the requested screen is the one shown.
- * First hit wins: status, redirect, blocked-text, not-ready, empty. Pure.
+ * First hit wins: status, redirect, blocked-text (a page still matching
+ * screen.retry.pattern after the retry included), not-ready, empty. Pure.
  *
  * @param {ScreenSnapshot} snapshot
  * @param {{ route: string, config: Record<string, any>, baseUrl?: string }} options
@@ -144,6 +145,9 @@ export function assessScreen(snapshot, { route, config, baseUrl = config.baseUrl
   const allowed = allowedRedirects(config).some((r) => isSameRoute(route, r));
   if (finalRoute === null) return verdict("redirect", `redirected to ${snapshot.finalUrl}`);
   if (!landsOnRoute(finalRoute, route) && !allowed) return verdict("redirect", `redirected to ${finalRoute}`);
+
+  if (snapshot.retried && screen.retry.pattern && new RegExp(screen.retry.pattern, "i").test(snapshot.text))
+    return verdict("blocked-text", "still rate-limited after one retry");
 
   for (const blocked of screen.blockedText) {
     const excepted = (blocked.except ?? []).some((r) => isSameRoute(route, r));

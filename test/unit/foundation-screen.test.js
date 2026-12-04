@@ -121,6 +121,15 @@ describe("assessScreen", () => {
     assert.equal(assess(snapshot({ text: "a b c d e" }), { config }).reason, "empty");
   });
 
+  it("does not audit a page still rate-limited after the retry (screen.retry alone, no blockedText)", () => {
+    const config = configWith({ retry: { pattern: "too many requests", waitMs: 0 } });
+    const limited = snapshot({ text: "Too many requests. Try again in a minute.", retried: true });
+    const verdict = assess(limited, { config });
+    assert.equal(verdict.reason, "blocked-text");
+    assert.match(verdict.detail, /still rate-limited after one retry/);
+    assert.equal(assess(snapshot({ retried: true }), { config }).audited, true, "a page that recovered is audited");
+  });
+
   it("maps the final URL through the base path and reports it", () => {
     const config = mergeConfig({ baseUrl: `${BASE}/app` });
     const verdict = assessScreen(snapshot({ finalUrl: `${BASE}/app/dashboard`, retried: true }), {

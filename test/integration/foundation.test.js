@@ -151,6 +151,21 @@ describe("wrong-screen guard: statuses, blocking screens, empty pages", () => {
     for (const name of ["layout-chromium", "layout-webkit"]) onlyNotAudited(readJson(config, name)[0], /page is empty/);
   });
 
+  it("does not audit a page still rate-limited after the screen.retry reload; audits one that recovered", async () => {
+    await fetch(`${server.baseUrl}/foundation/hits?reset`);
+    const config = configFor({
+      // /clean first: the preflight loads the first route once more.
+      routes: ["/clean", "/foundation/rate-limited", "/foundation/rate-once?key=a"],
+      screen: { retry: { pattern: "too many requests", waitMs: 50 } },
+    });
+    await runLayout(config, { log: silent });
+    const [, limited, recovered] = readJson(config, "layout-chromium");
+    onlyNotAudited(limited, /still rate-limited after one retry/);
+    assert.ok(!rulesOf(recovered).includes("run/not-audited"), JSON.stringify(recovered.findings));
+    const { hits } = await (await fetch(`${server.baseUrl}/foundation/hits`)).json();
+    assert.equal(hits["GET /foundation/rate-limited"], 2, "one load plus one reload");
+  });
+
   it("audits web-component shells and a page that writes its state into the query", async () => {
     const routes = ["/foundation/shadow-app", "/foundation/shadow-closed", "/foundation/query-sync"];
     const config = configFor({
