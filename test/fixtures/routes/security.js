@@ -4,6 +4,7 @@
  * string):
  *
  * - /security/csp-violation   enforced CSP blocks an alt-origin image; Report-Only CSP reports a fetch
+ * - /security/third-party-embed  an alt-origin widget whose own CSP blocks and reports inside the widget
  * - /security/static-nonce    the same CSP nonce in every response; /security/fresh-nonce a new one each time
  * - /security/bundle-secret   a first-party bundle with a fake Stripe live key and an inline service_role JWT
  * - /security/debug-api       a page whose API call answers a Django DEBUG = True 500 page
@@ -95,6 +96,28 @@ const HANDLERS = {
         "Embeds",
         `<h1>Embeds</h1><p>A refused widget and a frame whose own policy blocks its script.</p><iframe title="Widget" src="${ctx.altOrigin}/security/frame-refused" width="300" height="150"></iframe><iframe title="Inner" src="/security/frame-inner" width="300" height="150"></iframe>`,
       ),
+    ),
+  "/security/third-party-embed": (_req, res, ctx) =>
+    send(
+      res,
+      200,
+      page(
+        "Embed",
+        `<h1>Embed</h1><p>A vendor widget with its own policy.</p><iframe title="Vendor widget" src="${ctx.altOrigin}/security/vendor-widget" width="300" height="150"></iframe>`,
+      ),
+    ),
+  "/security/vendor-widget": (_req, res, ctx) =>
+    send(
+      res,
+      200,
+      page(
+        "Vendor widget",
+        `<p>widget</p><img src="${ctx.baseUrl}/pixel.png" alt="" width="1" height="1"><script>1</script>`,
+      ),
+      {
+        "content-security-policy": "img-src 'self'",
+        "content-security-policy-report-only": "script-src 'none'",
+      },
     ),
   "/security/frame-refused": (_req, res) =>
     send(res, 200, page("Widget", "<p>widget</p>"), { "content-security-policy": "frame-ancestors 'none'" }),

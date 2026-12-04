@@ -72,6 +72,9 @@ describe("console signal", () => {
       "Refused to load the script 'https://analytics.example.invalid/script.js' because it violates the following Content Security Policy directive: \"script-src 'self'\".",
       "Refused to load https://analytics.example.invalid/script.js because it does not appear in the script-src directive of the Content Security Policy.",
       "Refused to execute a script because its hash, its nonce, or 'unsafe-inline' does not appear in the script-src directive of the Content Security Policy.",
+      // WebKit: the failed load of a blocked resource, and its notice about a Report-Only policy without report-to.
+      "Blocked by Content Security Policy.",
+      "The Content Security Policy 'script-src 'none'' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header.",
     ];
     const run = async (cspViolations) => {
       const page = fakePage();

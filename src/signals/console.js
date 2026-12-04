@@ -11,8 +11,13 @@ import { failedRequestUrls } from "./failed-requests.js";
 const MAX_TEXT = 200;
 /** Chromium's error for a request qa-sweep aborted itself (network.block / blockThirdParty): not the page's fault. */
 const BLOCKED_BY_QA_SWEEP = /net::ERR_BLOCKED_BY_CLIENT/;
-/** The browser's console line for a CSP violation (Chromium and WebKit wordings). */
-const CSP_VIOLATION = /(violates the following Content Security Policy|of the Content Security Policy)/i;
+/**
+ * The browser's console lines about the CSP (Chromium and WebKit wordings): a
+ * violation, WebKit's failed load of a blocked resource, and WebKit's notice
+ * about a Report-Only policy without report-to.
+ */
+const CSP_CONSOLE_LINE =
+  /(violates the following Content Security Policy|of the Content Security Policy|^Blocked by Content Security Policy|delivered in report-only mode)/i;
 /** Chromium and WebKit log one of these for every failed request. */
 const FAILED_TO_LOAD = /^Failed to load resource/;
 /** A refused embed fires no securitypolicyviolation event in the page: the console line is its only trace. */
@@ -67,7 +72,7 @@ export function classifyConsoleErrors(
   const thirdParty = [];
   for (const entry of entries) {
     if (BLOCKED_BY_QA_SWEEP.test(entry.text) || patterns.some((re) => re.test(entry.text))) continue;
-    if (dropCspViolations && CSP_VIOLATION.test(entry.text) && !FRAME_ANCESTORS.test(entry.text)) continue;
+    if (dropCspViolations && CSP_CONSOLE_LINE.test(entry.text) && !FRAME_ANCESTORS.test(entry.text)) continue;
     const ours = !entry.url || !/^https?:/.test(entry.url) || isFirstParty(entry.url, baseUrl, firstPartyOrigins);
     (ours ? firstParty : thirdParty).push(entry.text);
   }

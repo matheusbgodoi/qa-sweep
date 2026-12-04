@@ -8,7 +8,7 @@
  * (text-spacing) and would report qa-sweep's violations, not the app's.
  */
 import { finding } from "../lib/rules.js";
-import { safeOrigin } from "../lib/urls.js";
+import { isFirstParty, safeOrigin } from "../lib/urls.js";
 
 const MAX_RECORDED = 50;
 const MAX_FINDINGS = 10;
@@ -87,13 +87,27 @@ function isPreviewToolbar(violation, pageUrl) {
   return PREVIEW_TOOLBAR_HOSTS.some((pattern) => pattern.test(host));
 }
 
-/** The init script runs in every frame: an embed with its own policy records its own violations. */
-async function violationsInEveryFrame(page) {
+/**
+ * The init script runs in every frame: a first-party embed with its own policy
+ * records its own violations. A third-party embed (a video, a map, a payment or
+ * chat widget) runs under the vendor's policy, which the app does not control:
+ * its violations are not the app's findings.
+ */
+async function violationsInFirstPartyFrames(page, ctx) {
+  const firstPartyOrigins = [
+    ...(ctx.config.network?.allowOrigins ?? []),
+    ...(ctx.config.security?.firstPartyOrigins ?? []),
+  ];
+  const frames = page.frames().filter((frame) => isFirstPartyFrame(frame.url(), ctx.baseUrl, firstPartyOrigins));
   const perFrame = await Promise.all(
-    page.frames().map((frame) => frame.evaluate(() => window.__qaSweepCsp ?? []).catch(() => [])),
+    frames.map((frame) => frame.evaluate(() => window.__qaSweepCsp ?? []).catch(() => [])),
   );
   return perFrame.flat();
 }
+
+/** about:blank, srcdoc and blob frames inherit the embedding document's origin and policy. */
+const isFirstPartyFrame = (url, baseUrl, firstPartyOrigins) =>
+  !/^https?:/.test(url) || isFirstParty(url, baseUrl, firstPartyOrigins);
 
 /** @type {import("./index.js").PageSignal} */
 export const cspViolationsSignal = {
@@ -104,7 +118,9 @@ export const cspViolationsSignal = {
     await page.addInitScript(recordCspViolations, MAX_RECORDED);
     return {
       async collect() {
-        return cspViolationFindings(await violationsInEveryFrame(page), { pageUrl: page.url() || ctx.baseUrl });
+        return cspViolationFindings(await violationsInFirstPartyFrames(page, ctx), {
+          pageUrl: page.url() || ctx.baseUrl,
+        });
       },
     };
   },

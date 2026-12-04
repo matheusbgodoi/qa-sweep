@@ -122,6 +122,17 @@ describe("security: CSP", () => {
     }
   });
 
+  it("ignores violations inside a third-party embed: its policy is not the app's", async () => {
+    const config = configFor({ routes: ["/security/third-party-embed"], engines: ["chromium", "webkit"] });
+    await runLayout(config, { log: silent });
+    for (const engine of ["chromium", "webkit"]) {
+      const [row] = readJson(config, `layout-${engine}`);
+      const all = JSON.stringify(row.findings);
+      assert.ok(!rulesOf(row).some((rule) => rule.startsWith("security/")), `${engine}: ${all}`);
+      assert.ok(!rulesOf(row).includes("page/console-error"), `${engine}: ${all}`);
+    }
+  });
+
   it("does not listen when security.cspViolations is false", async () => {
     const config = configFor({ routes: ["/security/csp-violation"], security: { cspViolations: false } });
     await runLayout(config, { log: silent });
