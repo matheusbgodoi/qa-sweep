@@ -12,6 +12,7 @@ import { runCheck } from "../lib/command.js";
 import { canonicalRoute, createCrawlFrontier, pathOnBase, resolveOriginAliases, siteRoute } from "../lib/crawl-url.js";
 import { failureMessage, notAuditedFinding } from "../lib/findings.js";
 import { createAppFetch } from "../lib/http.js";
+import { assertWritableFile } from "../lib/output-paths.js";
 import { fetchPageHead } from "../lib/page-head.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
@@ -62,6 +63,7 @@ export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
  * @param {{ log?: (line: string) => void, write?: string, fetchImpl?: typeof fetch }} [io]
  */
 export async function runDiscover(config, { log = console.log, write, fetchImpl = fetch } = {}) {
+  if (write) assertWritableFile(write);
   await assertServerReachable(config.baseUrl, fetchImpl, config);
   const crawl = await crawlSite(config, { log, appFetch: createAppFetch(config, { fetchImpl }), collectOnly: true });
   const audited = (page) => page.reportable && !page.failure && !(page.screen && !page.screen.audited);

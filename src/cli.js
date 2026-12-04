@@ -19,6 +19,7 @@ import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
 import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
+import { assertWritableDir } from "./lib/output-paths.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
 import { UsageError } from "./lib/usage-error.js";
@@ -286,6 +287,7 @@ export function consoleOutputFor(values, env, configured, stdoutIsTTY) {
 
 /** Runs the configured checks into one run, so HTML/JUnit/SARIF cover everything. */
 export async function runAll(config, { log = console.log, update = false, only = [] } = {}) {
+  assertWritableDir(config.outDir);
   const run = createRun(config, readPackageVersion());
   const checks = CHECK_ORDER.filter((check) => config.checks.includes(check));
   log(`qa-sweep ${readPackageVersion()} · ${config.baseUrl} · checks: ${checks.join(", ")}`);

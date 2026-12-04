@@ -1,5 +1,6 @@
 import { SetupError } from "./browser.js";
 import { createAppFetch } from "./http.js";
+import { assertWritableDir } from "./output-paths.js";
 import { beginSection, createRun, finalizeRun } from "./report.js";
 import { isRunRule, reachesFailLevel } from "./rules.js";
 import { joinUrl } from "./urls.js";
@@ -18,6 +19,7 @@ import { readPackageVersion } from "./version.js";
  */
 export async function runCheck(config, { log = console.log, run, fetchImpl } = {}, body) {
   const ownRun = !run;
+  if (ownRun) assertWritableDir(config.outDir);
   const activeRun = run ?? createRun(config, readPackageVersion());
   await verifyRevision(activeRun, config, fetchImpl);
   const before = activeRun.sections.length;

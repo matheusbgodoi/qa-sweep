@@ -152,6 +152,21 @@ describe("setup errors", () => {
     assert.match(out.lines.join(), /Nothing is answering at http:\/\/127\.0\.0\.1:9/);
   });
 
+  it("stops before sweeping when --out or discover --write cannot be written (exit 2, not a qa-sweep bug)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qa-sweep-out-"));
+    const file = join(dir, "a-file");
+    writeFileSync(file, "");
+    const layout = capture();
+    assert.equal(await main(["layout", "http://127.0.0.1:9", "--routes", "/", "--out", join(file, "out")], layout), 2);
+    const text = layout.lines.join("\n");
+    assert.match(text, /Cannot write the report to .*a-file\/out/);
+    assert.doesNotMatch(text, /Nothing is answering|qa-sweep bug/, "checked before anything else runs");
+    const discover = capture();
+    const target = join(file, "routes.json");
+    assert.equal(await main(["discover", "http://127.0.0.1:9", "--write", target], discover), 2);
+    assert.match(discover.lines.join("\n"), /Cannot write .*a-file\/routes\.json/);
+  });
+
   it("prints a missing browser as a one-line fix with exit code 2, not a stack trace", async () => {
     const server = await startFixtureServer();
     const emptyBrowsers = mkdtempSync(join(tmpdir(), "qa-sweep-no-browsers-"));
