@@ -54,7 +54,9 @@ function describeDiff(baseline, candidate) {
   const { removed, added } = diffTextFragments(baseline.fragments, candidate.fragments);
   const list = (rule, sign, items) => [
     ...items.slice(0, MAX_LISTED).map((t) => finding(rule, `${sign} ${t.slice(0, 140)}`, { target: t.slice(0, 80) })),
-    ...(items.length > MAX_LISTED ? [finding(rule, `… and ${items.length - MAX_LISTED} more`)] : []),
+    ...(items.length > MAX_LISTED
+      ? [finding(rule, `… and ${items.length - MAX_LISTED} more`, { target: "more" })]
+      : []),
   ];
   return [...list("content/removed", "REMOVED −", removed), ...list("content/added", "ADDED +", added)];
 }

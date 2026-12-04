@@ -1,12 +1,18 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { ConfigError } from "./config.js";
 import { renderHtmlReport } from "./html-report.js";
 import { applyRuleOverrides, RULES, reachesFailLevel, severityRank } from "./rules.js";
+import { routeFromUrl, safeOrigin } from "./urls.js";
 
 /**
  * @typedef {import("./rules.js").Finding & { isNew?: boolean }} ReportedFinding
- * @typedef {{ heading: string, route?: string, profile?: string, engine?: string, url?: string, findings: ReportedFinding[], screenshots?: string[], raw?: unknown }} Row
- * @typedef {{ command: string, name: string, title: string, rows: Row[] }} Section
+ * @typedef {{ heading: string, route?: string, state?: string, variant?: string, profile?: string, engine?: string,
+ *   url?: string, status?: "audited"|"not-audited"|"failed", findings: ReportedFinding[], screenshots?: string[],
+ *   blockedOrigins?: string[], raw?: unknown }} Row
+ *   `state`: states scenario name; `variant`: pseudo-locale / worst-case / mocked variant of the same screen.
+ * @typedef {{ rowKey: string, rule: string, target?: string, message: string }} ResolvedFinding
+ * @typedef {{ command: string, name: string, title: string, rows: Row[], resolved?: ResolvedFinding[] }} Section
  * @typedef {{ config: Record<string, any>, sections: Section[], startedAt: Date, version: string }} Run
  */
 
@@ -25,14 +31,15 @@ export function createRun(config, version = "0.0.0") {
  */
 export function recordSection(run, section, log = console.log) {
   const { config } = run;
-  const baseline = loadBaseline(config.baseline);
+  const baseline = baselineFor(run);
   const rows = section.rows.map((row) => {
     const findings = applyRuleOverrides(row.findings, config.rules).map((f) =>
-      baseline ? { ...f, isNew: !baseline.has(fingerprint(section.command, row, f)) } : f,
+      baseline ? { ...f, isNew: !baseline.prints.has(fingerprint(section.command, row, f, config.baseUrl)) } : f,
     );
     return { ...row, findings };
   });
-  run.sections.push({ ...section, rows });
+  const resolved = baseline ? resolvedFindings(section.command, rows, baseline, config.baseUrl) : undefined;
+  run.sections.push({ ...section, rows, ...(resolved ? { resolved } : {}) });
 
   mkdirSync(config.outDir, { recursive: true });
   const failing = rows.filter((row) => row.findings.length > 0);
@@ -41,6 +48,7 @@ export function recordSection(run, section, log = console.log) {
     for (const f of sortBySeverity(row.findings))
       log(`   ${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}  (${f.rule})`);
   }
+  if (resolved?.length) log(`\n✓ ${resolved.length} finding(s) resolved since baseline`);
   const summary = `${failing.length === 0 ? "✓" : "✗"} ${section.title}: ${rows.length - failing.length}/${rows.length} clean.`;
   log(`\n${summary} Report: ${join(config.outDir, `${section.name}.md`)}`);
   writeFileSync(join(config.outDir, `${section.name}.json`), JSON.stringify(rows, null, 2));
@@ -60,7 +68,7 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
   if (run.sections.length === 0) return 0;
   mkdirSync(config.outDir, { recursive: true });
   const allRows = run.sections.flatMap((s) => s.rows);
-  const totals = countFindings(allRows);
+  const totals = countFindings(allRows, { resolved: run.sections.reduce((n, s) => n + (s.resolved?.length ?? 0), 0) });
 
   writeFileSync(
     join(config.outDir, "results.json"),
@@ -78,6 +86,7 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
           name: s.name,
           title: s.title,
           rows: s.rows.map(({ raw: _raw, ...row }) => row),
+          ...(s.resolved ? { resolved: s.resolved } : {}),
         })),
       },
       null,
@@ -109,27 +118,127 @@ function exitCodeFor(rows, config) {
   return reachesFailLevel(findings, config.failOn) ? 1 : 0;
 }
 
-/** Stable identity of a finding across runs: where it is and what it is, not the exact pixel counts. */
-export function fingerprint(command, row, f) {
-  return [command, row.route ?? row.heading, row.profile ?? "", row.engine ?? "", f.rule, f.target ?? f.message].join(
-    "|",
-  );
+/**
+ * A finding target made stable across runs: digit runs become "#" (pixel
+ * counts, generated ids) and a same-origin URL becomes its route.
+ *
+ * @param {string | undefined} target
+ * @param {string} [baseUrl]
+ */
+export function normalizeTarget(target, baseUrl = "") {
+  if (target === undefined || target === null) return "";
+  let text = String(target);
+  if (baseUrl && safeOrigin(text) && safeOrigin(text) === safeOrigin(baseUrl))
+    text = routeFromUrl(text, baseUrl) ?? new URL(text).pathname;
+  return text.replace(/\d+/g, "#");
 }
 
-/** @param {string | null | undefined} path */
-function loadBaseline(path) {
-  if (!path) return null;
-  if (!existsSync(path)) throw new Error(`Baseline not found: ${path}`);
-  const previous = JSON.parse(readFileSync(path, "utf8"));
+/**
+ * Stable identity of a finding across runs: which screen, which rule, which
+ * element — never the message (it carries measurements).
+ *
+ * @param {string} command
+ * @param {Row} row
+ * @param {import("./rules.js").Finding} f
+ * @param {string} [baseUrl] the run's baseUrl, so URL targets compare as routes
+ */
+export function fingerprint(command, row, f, baseUrl = "") {
+  return [rowKey(command, row), f.rule, normalizeTarget(f.target, baseUrl)].join("|");
+}
+
+/** Identity of the screen a row measured (command, route, state, variant, profile, engine). */
+export function rowKey(command, row) {
+  return [
+    command,
+    row.route ?? row.heading,
+    row.state ?? "",
+    row.variant ?? "",
+    row.profile ?? "",
+    row.engine ?? "",
+  ].join("|");
+}
+
+/**
+ * Was the row's screen measured? "not-audited" when the screen guard or a
+ * missing trigger says the requested screen was never seen, "failed" when it
+ * could not be loaded, otherwise "audited".
+ *
+ * @param {{ findings: Array<{ rule: string }> }} row
+ * @returns {"audited"|"not-audited"|"failed"}
+ */
+export function rowStatus(row) {
+  const rules = new Set(row.findings.map((f) => f.rule));
+  if (rules.has("run/not-audited") || rules.has("states/not-triggered")) return "not-audited";
+  if (rules.has("run/failed")) return "failed";
+  return "audited";
+}
+
+/**
+ * Reads and indexes a previous results.json. Throws ConfigError when it is
+ * missing or not a qa-sweep results file, so the run fails before it starts.
+ *
+ * @param {string} path
+ * @returns {{ prints: Set<string>, rows: Map<string, { status: string, findings: ResolvedFinding[] }> }}
+ */
+export function loadBaseline(path) {
+  if (!existsSync(path)) throw new ConfigError(`Baseline not found: ${path}`);
+  let previous;
+  try {
+    previous = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new ConfigError(`Baseline ${path} is not valid JSON: ${error.message}`);
+  }
+  if (!Array.isArray(previous?.sections))
+    throw new ConfigError(`Baseline ${path} is not a qa-sweep results.json (no "sections").`);
+  const baseUrl = previous.baseUrl ?? "";
   const prints = new Set();
-  for (const section of previous.sections ?? [])
-    for (const row of section.rows ?? [])
-      for (const f of row.findings ?? []) prints.add(fingerprint(section.command, row, f));
-  return prints;
+  const rows = new Map();
+  for (const section of previous.sections)
+    for (const row of section.rows ?? []) {
+      const findings = row.findings ?? [];
+      const key = rowKey(section.command, row);
+      const entry = { status: row.status ?? rowStatus({ findings }), findings: [] };
+      for (const f of findings) {
+        const print = fingerprint(section.command, row, f, baseUrl);
+        prints.add(print);
+        entry.findings.push({ print, rowKey: key, rule: f.rule, target: f.target, message: f.message });
+      }
+      rows.set(key, entry);
+    }
+  return { prints, rows };
 }
 
-export function countFindings(rows) {
-  const totals = { error: 0, warning: 0, info: 0, rows: rows.length, failingRows: 0 };
+/** The run's baseline index, loaded once. */
+function baselineFor(run) {
+  if (!run.config.baseline) return null;
+  run.baselineIndex ??= loadBaseline(run.config.baseline);
+  return run.baselineIndex;
+}
+
+/**
+ * Baseline findings that are gone now — counted only on screens audited in
+ * BOTH runs, so a screen that was not measured this time never looks fixed.
+ */
+function resolvedFindings(command, rows, baseline, baseUrl) {
+  const out = [];
+  for (const row of rows) {
+    const key = rowKey(command, row);
+    const before = baseline.rows.get(key);
+    if (!before || before.status !== "audited" || rowStatus(row) !== "audited") continue;
+    const now = new Set(row.findings.map((f) => fingerprint(command, row, f, baseUrl)));
+    for (const { print, ...f } of before.findings) if (!now.has(print)) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Totals of a set of rows. `resolved` is passed in: it lives on sections, not rows.
+ *
+ * @param {Row[]} rows
+ * @param {{ resolved?: number }} [extra]
+ */
+export function countFindings(rows, { resolved = 0 } = {}) {
+  const totals = { error: 0, warning: 0, info: 0, rows: rows.length, failingRows: 0, resolved };
   for (const row of rows) {
     if (row.findings.length) totals.failingRows++;
     for (const f of row.findings) totals[f.severity]++;

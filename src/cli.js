@@ -17,7 +17,7 @@ import { runStates } from "./commands/states.js";
 import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
 import { ConfigError, loadConfig, validateConfig } from "./lib/config.js";
-import { createRun, finalizeRun } from "./lib/report.js";
+import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
 import { readPackageVersion } from "./lib/version.js";
 
@@ -249,7 +249,10 @@ export async function buildConfig(values, url, cwd, env = process.env) {
   if (config.onlyNew && !config.baseline) throw new ConfigError("--only-new needs --baseline <results.json>.");
 
   config.outDir = resolve(cwd, config.outDir);
-  if (config.baseline) config.baseline = resolve(cwd, config.baseline);
+  if (config.baseline) {
+    config.baseline = resolve(cwd, config.baseline);
+    loadBaseline(config.baseline);
+  }
   if (config.auth?.storageState) config.auth.storageState = resolve(cwd, config.auth.storageState);
   config.visual.baselineDir = resolve(cwd, config.visual.baselineDir);
   return config;

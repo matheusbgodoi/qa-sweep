@@ -214,7 +214,8 @@ export function summarize(samples) {
 export function perfFindings(m, budgets) {
   const out = [];
   const over = (rule, value, budget, poor, text) => {
-    if (value > budget) out.push(finding(rule, text, value > poor ? { severity: "error" } : {}));
+    const target = rule.slice("perf/".length);
+    if (value > budget) out.push(finding(rule, text, value > poor ? { severity: "error", target } : { target }));
   };
   over("perf/lcp", m.lcpMs, budgets.lcpMs, POOR.lcpMs, `LCP ${fmtMs(m.lcpMs)} > budget ${fmtMs(budgets.lcpMs)}`);
   over("perf/cls", m.cls, budgets.cls, POOR.cls, `CLS ${m.cls.toFixed(3)} > budget ${budgets.cls}`);
@@ -228,7 +229,9 @@ export function perfFindings(m, budgets) {
   );
   if (budgets.pageWeightKb !== null && m.transferKb > budgets.pageWeightKb)
     out.push(
-      finding("perf/page-weight", `transferred ${Math.round(m.transferKb)} KB > budget ${budgets.pageWeightKb} KB`),
+      finding("perf/page-weight", `transferred ${Math.round(m.transferKb)} KB > budget ${budgets.pageWeightKb} KB`, {
+        target: "page-weight",
+      }),
     );
   for (const img of m.images.oversized)
     out.push(

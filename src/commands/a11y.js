@@ -141,7 +141,11 @@ async function checkReflow(page) {
   await page.setViewportSize(original);
   await page.waitForTimeout(200);
   return horizontal
-    ? [finding("a11y/reflow", `at 320 CSS px (400% zoom) the page is ${width}px wide and scrolls horizontally`)]
+    ? [
+        finding("a11y/reflow", `at 320 CSS px (400% zoom) the page is ${width}px wide and scrolls horizontally`, {
+          target: "viewport",
+        }),
+      ]
     : [];
 }
 

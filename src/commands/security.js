@@ -54,13 +54,22 @@ export function headerFindings(headers, https) {
   const out = [];
   const csp = headers["content-security-policy"] ?? "";
   if (https && !headers["strict-transport-security"])
-    out.push(finding("security/hsts", "missing Strict-Transport-Security"));
-  if (!csp) out.push(finding("security/csp", "missing Content-Security-Policy"));
+    out.push(finding("security/hsts", "missing Strict-Transport-Security", { target: "strict-transport-security" }));
+  if (!csp) out.push(finding("security/csp", "missing Content-Security-Policy", { target: "content-security-policy" }));
   if ((headers["x-content-type-options"] ?? "").toLowerCase() !== "nosniff")
-    out.push(finding("security/content-type-options", "X-Content-Type-Options is not nosniff"));
+    out.push(
+      finding("security/content-type-options", "X-Content-Type-Options is not nosniff", {
+        target: "x-content-type-options",
+      }),
+    );
   if (!/frame-ancestors/i.test(csp) && !headers["x-frame-options"])
-    out.push(finding("security/frame-options", "no frame-ancestors in CSP and no X-Frame-Options"));
-  if (!headers["referrer-policy"]) out.push(finding("security/referrer-policy", "missing Referrer-Policy"));
+    out.push(
+      finding("security/frame-options", "no frame-ancestors in CSP and no X-Frame-Options", {
+        target: "x-frame-options",
+      }),
+    );
+  if (!headers["referrer-policy"])
+    out.push(finding("security/referrer-policy", "missing Referrer-Policy", { target: "referrer-policy" }));
   return out;
 }
 

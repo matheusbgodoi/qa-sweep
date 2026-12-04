@@ -108,21 +108,22 @@ export function seoFindings(m, headers, options) {
       finding(
         "seo/noindex",
         `page is noindex (${[m.robots, robotsHeader && `X-Robots-Tag: ${robotsHeader}`].filter(Boolean).join("; ")})`,
+        { target: "noindex" },
       ),
     );
 
-  if (!m.lang) out.push(finding("seo/lang", "<html> has no lang attribute"));
-  if (!m.viewport) out.push(finding("seo/viewport", "missing <meta name=viewport>"));
+  if (!m.lang) out.push(finding("seo/lang", "<html> has no lang attribute", { target: "lang" }));
+  if (!m.viewport) out.push(finding("seo/viewport", "missing <meta name=viewport>", { target: "viewport" }));
   else {
     const scale = /maximum-scale\s*=\s*([\d.]+)/i.exec(m.viewport);
     if (/user-scalable\s*=\s*(no|0)/i.test(m.viewport) || (scale && Number(scale[1]) < 2))
       out.push(finding("seo/viewport", `viewport blocks zoom (WCAG 1.4.4): ${m.viewport}`, { target: "zoom" }));
   }
-  if (m.h1 !== 1) out.push(finding("seo/h1", `${m.h1} <h1> element(s)`));
+  if (m.h1 !== 1) out.push(finding("seo/h1", `${m.h1} <h1> element(s)`, { target: "h1" }));
   const missingOg = Object.entries(m.og)
     .filter(([, value]) => !value)
     .map(([key]) => `og:${key}`);
-  if (missingOg.length) out.push(finding("seo/open-graph", `missing ${missingOg.join(", ")}`));
+  if (missingOg.length) out.push(finding("seo/open-graph", `missing ${missingOg.join(", ")}`, { target: "og" }));
   for (const [index, block] of m.jsonLd.entries()) {
     try {
       JSON.parse(block);

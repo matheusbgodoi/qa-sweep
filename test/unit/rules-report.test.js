@@ -100,7 +100,7 @@ describe("recordSection / finalizeRun", () => {
 
     const results = JSON.parse(readFileSync(join(dir, "results.json"), "utf8"));
     assert.equal(results.version, "9.9.9");
-    assert.deepEqual(results.totals, { error: 1, warning: 0, info: 0, rows: 2, failingRows: 1 });
+    assert.deepEqual(results.totals, { error: 1, warning: 0, info: 0, rows: 2, failingRows: 1, resolved: 0 });
     assert.match(readFileSync(join(dir, "layout-chromium.md"), "utf8"), /layout\/overflow/);
 
     const html = readFileSync(join(dir, "index.html"), "utf8");

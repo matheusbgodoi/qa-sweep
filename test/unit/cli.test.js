@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -57,6 +57,8 @@ describe("flags", () => {
   const cwd = mkdtempSync(join(tmpdir(), "qa-sweep-flags-"));
 
   it("apply on top of the config and resolve paths against cwd", async () => {
+    mkdirSync(join(cwd, "old"), { recursive: true });
+    writeFileSync(join(cwd, "old/results.json"), JSON.stringify({ sections: [] }));
     const config = await buildConfig(
       {
         engine: "both",

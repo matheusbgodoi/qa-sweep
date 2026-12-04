@@ -72,6 +72,7 @@ export function runVisual(config, { update = false, ...io } = {}) {
                       finding(
                         "visual/size-changed",
                         `size changed to ${result.width}x${result.height} (baseline differs)`,
+                        { target: name },
                       ),
                     );
                   else {
@@ -82,6 +83,7 @@ export function runVisual(config, { update = false, ...io } = {}) {
                       finding(
                         "visual/diff",
                         `${result.diffPixels} pixels differ (${(result.ratio * 100).toFixed(3)}% > ${(config.visual.maxDiffPixelRatio * 100).toFixed(3)}%)`,
+                        { target: name },
                       ),
                     );
                   }
