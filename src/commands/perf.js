@@ -150,7 +150,7 @@ function rowFindings({ metrics, profile, config, page, reported }) {
   const budgets = config.perf.budgets;
   const findings = [
     ...perfFindings(metrics, budgets, { touch: profile.touch }),
-    ...movedControlFindings(metrics.clsWindow?.shifts ?? [], "during load"),
+    ...movedControlFindings(metrics.clsWindow?.shifts ?? [], "during load", { notBefore: metrics.fcpMs ?? 0 }),
   ];
   if (!config.perf.diagnostics) return gateLocal(findings, local);
   const fired = (rule) => findings.some((f) => f.rule === rule);

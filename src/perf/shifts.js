@@ -78,13 +78,20 @@ export function windowSummary(window) {
 
 /**
  * One perf/shift-moved-control finding for the control that moved the most
- * (at least MIN_CONTROL_MOVE_PX) in these shifts, or none.
+ * (at least MIN_CONTROL_MOVE_PX) in these shifts, or none. Only shifts at or
+ * after `notBefore` (first contentful paint: nothing is tappable earlier) and
+ * in a session window worth MIN_SHIFT_SCORE count: a chain of value-0 entries
+ * (an animated header collapsing) or a font reflow of 0.0003 moves nothing a
+ * user notices.
  *
  * @param {Shift[]} shifts
  * @param {string} when e.g. "during load", "after the steps"
+ * @param {{ notBefore?: number }} [options]
  */
-export function movedControlFindings(shifts, when) {
-  const moved = shifts
+export function movedControlFindings(shifts, when, { notBefore = 0 } = {}) {
+  const moved = sessionWindows(shifts.filter((shift) => shift.time >= notBefore))
+    .filter((window) => window.value >= MIN_SHIFT_SCORE)
+    .flatMap((window) => window.shifts)
     .flatMap((shift) => shift.sources.map((source) => ({ source, time: shift.time })))
     .filter(({ source }) => source.control && moveOf(source).distance >= MIN_CONTROL_MOVE_PX)
     .sort((a, b) => moveOf(b.source).distance - moveOf(a.source).distance);

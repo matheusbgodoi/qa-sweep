@@ -85,6 +85,20 @@ describe("perf: controls moved without input (G98)", () => {
     assert.match(findings[0].message, /moved 60px at 1\.6s during load, without user input \(moved with main > form\)/);
     assert.deepEqual(movedControlFindings([shift(1, 0.1, [source("a", 0, 4, "a")])], "during load"), []);
   });
+
+  it("ignores moves in a session window worth almost nothing (an animated header, a font reflow)", () => {
+    const animated = Array.from({ length: 13 }, (_, i) =>
+      shift(2100 + i * 16, 0, [source("header", 0, 9, "select.lang")]),
+    );
+    assert.deepEqual(movedControlFindings(animated, "after the steps"), []);
+    assert.deepEqual(movedControlFindings([shift(113, 0.0003, [source("a.cta", 0, 17, "a.cta")])], "during load"), []);
+  });
+
+  it("ignores moves before first contentful paint: nothing could be tapped yet", () => {
+    const early = [shift(80, 0.2, [source("a.cta", 0, 30, "a.cta")])];
+    assert.deepEqual(movedControlFindings(early, "during load", { notBefore: 400 }), []);
+    assert.equal(movedControlFindings(early, "during load").length, 1);
+  });
 });
 
 describe("layout-shift signal (G99)", () => {
