@@ -32,6 +32,13 @@ export default async function foundationRoutes(req, res, url, ctx) {
     await ctx.dispatch(req, res, new URL(path.slice(4) || "/", url));
     return true;
   }
+  if (path.startsWith("/red/")) {
+    // Route alias: /red/<rest> serves <rest>?variant=red — same route, different rendering (visual regression).
+    const target = new URL(path.slice(4), url);
+    target.searchParams.set("variant", "red");
+    await ctx.dispatch(req, res, target);
+    return true;
+  }
   if (path === "/foundation/third-party") {
     html(
       res,

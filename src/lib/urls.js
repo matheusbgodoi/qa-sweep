@@ -1,0 +1,180 @@
+/**
+ * URL helpers shared by every check: joining routes, mapping browser URLs back
+ * to routes (base-path aware), file-name slugs and first-party/loopback tests.
+ * Pure functions, no Playwright.
+ */
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+
+/** Public suffixes with two labels, so `shop.example.co.uk` and `cdn.example.co.uk` are one site. */
+const MULTI_LABEL_SUFFIXES = new Set([
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "com.br",
+  "net.br",
+  "org.br",
+  "gov.br",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.jp",
+  "ne.jp",
+  "or.jp",
+  "co.nz",
+  "co.za",
+  "com.mx",
+  "com.ar",
+  "co.in",
+  "co.kr",
+  "com.cn",
+  "com.tr",
+  "com.sg",
+  "com.hk",
+  "co.il",
+]);
+
+/** @param {string} url @returns {string | null} the URL's origin, or null when it does not parse */
+export function safeOrigin(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {string} baseUrl @param {string} route @returns {string} baseUrl (any base path kept) + route */
+export function joinUrl(baseUrl, route) {
+  return baseUrl.replace(/\/+$/, "") + route;
+}
+
+/** The 1.0 slug, only for reading legacy visual baselines: "/" → "home", "/a/b?x=1" → "a_b". */
+export function legacyRouteSlug(route) {
+  const path = route.split(/[?#]/)[0].replace(/^\/+|\/+$/g, "");
+  return path ? path.replace(/[^a-zA-Z0-9-_]+/g, "_") : "home";
+}
+
+/**
+ * File-name slug of a route. "/" → "home"; single-segment routes keep their
+ * 1.0 slug (so existing baselines keep working); any route the 1.0 slug would
+ * lose information about (query, nested path, non-ASCII) gets "-<sha1[0..8]>".
+ *
+ * @param {string} route
+ */
+export function routeSlug(route) {
+  const readable = legacyRouteSlug(route);
+  if (/^\/[A-Za-z0-9_-]*$/.test(route)) return readable;
+  return `${readable}-${createHash("sha1").update(route).digest("hex").slice(0, 8)}`;
+}
+
+/**
+ * Path (+search) of `url` relative to the base path of `baseUrl`:
+ * ("https://x/app/a?b", "https://x/app") → "/a?b". Null for another origin or
+ * a URL outside the base path.
+ *
+ * @param {string} url
+ * @param {string} baseUrl
+ * @returns {string | null}
+ */
+export function routeFromUrl(url, baseUrl) {
+  let target;
+  let base;
+  try {
+    target = new URL(url);
+    base = new URL(baseUrl);
+  } catch {
+    return null;
+  }
+  if (target.origin !== base.origin) return null;
+  const basePath = base.pathname.replace(/\/+$/, "");
+  const path = target.pathname;
+  if (basePath && path !== basePath && !path.startsWith(`${basePath}/`)) return null;
+  return (path.slice(basePath.length) || "/") + target.search;
+}
+
+/**
+ * True when `finalRoute` is `route`, ignoring a trailing-slash-only difference
+ * and the order of query parameters.
+ *
+ * @param {string | null} finalRoute
+ * @param {string} route
+ */
+export function isSameRoute(finalRoute, route) {
+  if (finalRoute === null || finalRoute === undefined) return false;
+  return normalizeRoute(finalRoute) === normalizeRoute(route);
+}
+
+function normalizeRoute(route) {
+  const [pathAndQuery] = route.split("#");
+  const queryAt = pathAndQuery.indexOf("?");
+  const path = queryAt === -1 ? pathAndQuery : pathAndQuery.slice(0, queryAt);
+  const params = new URLSearchParams(queryAt === -1 ? "" : pathAndQuery.slice(queryAt + 1));
+  params.sort();
+  const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  const query = params.toString();
+  return `${trimmed || "/"}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * Loopback or private-network host: "localhost", "*.localhost", 127.0.0.0/8,
+ * ::1, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7.
+ *
+ * @param {string} hostname as in `URL.hostname` (IPv6 may be bracketed)
+ */
+export function isLoopbackOrPrivateHost(hostname) {
+  const host = String(hostname)
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  const version = isIP(host);
+  if (version === 4) return isPrivateIpv4(host);
+  if (version === 6) return host === "::1" || /^f[cd][0-9a-f]{0,2}:/.test(host) || isMappedPrivateIpv4(host);
+  return false;
+}
+
+function isPrivateIpv4(host) {
+  const [a, b] = host.split(".").map(Number);
+  return (
+    a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+  );
+}
+
+function isMappedPrivateIpv4(host) {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+  return Boolean(mapped && isPrivateIpv4(mapped[1]));
+}
+
+/**
+ * Same registrable domain as `baseUrl` (eTLD+1 with a small built-in list of
+ * two-label suffixes), or an origin listed in `extraOrigins`. IP hosts and
+ * single-label hosts are their own site.
+ *
+ * @param {string} url
+ * @param {string} baseUrl
+ * @param {string[]} [extraOrigins]
+ */
+export function isFirstParty(url, baseUrl, extraOrigins = []) {
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    return false;
+  }
+  if (extraOrigins.some((origin) => safeOrigin(origin) === target.origin)) return true;
+  const base = safeOrigin(baseUrl) && new URL(baseUrl);
+  if (!base) return false;
+  return registrableDomain(target.hostname) === registrableDomain(base.hostname);
+}
+
+/** @param {string} hostname */
+function registrableDomain(hostname) {
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  if (isIP(host) || !host.includes(".")) return host;
+  const labels = host.split(".");
+  const size = MULTI_LABEL_SUFFIXES.has(labels.slice(-2).join(".")) ? 3 : 2;
+  return labels.slice(-size).join(".");
+}

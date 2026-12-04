@@ -129,7 +129,8 @@ describe("browser helpers", () => {
 
   it("turns routes into folder names", () => {
     assert.equal(routeSlug("/"), "home");
-    assert.equal(routeSlug("/admin/users/42?tab=1"), "admin_users_42");
+    // 1.0 returned "admin_users_42", which /admin/users/42?tab=2 shared (D27); lossy routes now carry a hash.
+    assert.match(routeSlug("/admin/users/42?tab=1"), /^admin_users_42-[0-9a-f]{8}$/);
   });
 });
 

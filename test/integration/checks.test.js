@@ -152,11 +152,24 @@ describe("visual", () => {
     const same = configFor({ routes: ["/seo"], visual: { baselineDir } });
     assert.equal(await runVisual(same, { log: silent }), 0);
 
-    const changed = configFor({ routes: ["/seo?variant=red"], visual: { baselineDir } });
+    // Same route, different rendering: /red/<route> serves <route>?variant=red.
+    const changed = configFor({ baseUrl: `${server.baseUrl}/red`, routes: ["/seo"], visual: { baselineDir } });
     assert.equal(await runVisual(changed, { log: silent }), 1);
     const [row] = readJson(changed, "visual-chromium");
     assert.equal(row.findings[0].rule, "visual/diff");
     assert.ok(row.screenshots.some((p) => p.endsWith("-diff.png") && existsSync(p)));
+  });
+
+  it("gives routes that differ only by query their own baselines (D27)", async () => {
+    const baselineDir = tmp();
+    const config = configFor({ routes: ["/seo", "/seo?variant=red"], visual: { baselineDir } });
+    assert.equal(await runVisual(config, { log: silent }), 0);
+    const rows = readJson(config, "visual-chromium");
+    assert.deepEqual(
+      rows.map((row) => row.findings.map((f) => f.rule)),
+      [["visual/new-baseline"], ["visual/new-baseline"]],
+      "the second route must not be compared with the first route's baseline",
+    );
   });
 });
 

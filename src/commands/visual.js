@@ -7,13 +7,13 @@ import {
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
-  routeSlug,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { compareImages } from "../lib/image-diff.js";
 import { VISUAL_PROFILES, viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { legacyRouteSlug, routeSlug } from "../lib/urls.js";
 import { scrollThrough } from "./layout.js";
 
 /**
@@ -47,12 +47,15 @@ export function runVisual(config, { update = false, ...io } = {}) {
       try {
         for (const route of routes) {
           for (const profile of profiles) {
-            const name = `${routeSlug(route)}-${engine}-${profile.name}-${process.platform}.png`;
+            const suffix = `-${engine}-${profile.name}-${process.platform}.png`;
+            const name = `${routeSlug(route)}${suffix}`;
             const findings = [];
             const screenshots = [];
             try {
               const actual = await capture({ browser, route, profile, devices, config });
-              const baselinePath = join(baselineDir, name);
+              const baselinePath = update
+                ? join(baselineDir, name)
+                : resolveBaseline(baselineDir, route, routes, suffix, log);
               if (update || !existsSync(baselinePath)) {
                 writeFileSync(baselinePath, actual);
                 if (!update) findings.push(finding("visual/new-baseline", `baseline created: ${baselinePath}`));
@@ -108,6 +111,22 @@ export function runVisual(config, { update = false, ...io } = {}) {
       );
     }
   });
+}
+
+/**
+ * The baseline file for `route`. Falls back to the 1.0 name (whose slug could
+ * collide across routes) only when the new name does not exist yet and no other
+ * route of this run maps to the same legacy name.
+ */
+export function resolveBaseline(baselineDir, route, routes, suffix, log = () => {}) {
+  const current = join(baselineDir, `${routeSlug(route)}${suffix}`);
+  if (existsSync(current)) return current;
+  const legacyName = `${legacyRouteSlug(route)}${suffix}`;
+  const legacy = join(baselineDir, legacyName);
+  const shared = routes.some((other) => other !== route && legacyRouteSlug(other) === legacyRouteSlug(route));
+  if (legacy === current || shared || !existsSync(legacy)) return current;
+  log(`! visual: using legacy baseline name ${legacyName}; run with --update to rename it`);
+  return legacy;
 }
 
 async function capture({ browser, route, profile, devices, config }) {

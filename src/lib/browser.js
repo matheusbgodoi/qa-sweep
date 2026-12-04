@@ -3,6 +3,10 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+import { safeOrigin } from "./urls.js";
+
+export { joinUrl, routeSlug, safeOrigin } from "./urls.js";
+
 const require = createRequire(import.meta.url);
 
 /** Loads Playwright lazily so `install`, `init` and `--help` work without it. */
@@ -169,15 +173,6 @@ export async function stripUpgradeInsecureRequests(context) {
   );
 }
 
-/** @param {string} url */
-export function safeOrigin(url) {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Runs `task` over `items` with at most `limit` in flight, preserving order.
  *
@@ -234,15 +229,4 @@ export function collectPageErrors(page) {
   });
   page.on("pageerror", (error) => errors.push(`pageerror: ${String(error).slice(0, 200)}`));
   return errors;
-}
-
-/** @param {string} baseUrl @param {string} route */
-export function joinUrl(baseUrl, route) {
-  return baseUrl.replace(/\/+$/, "") + route;
-}
-
-/** "/" → "home", "/a/b?x=1" → "a_b" */
-export function routeSlug(route) {
-  const path = route.split(/[?#]/)[0].replace(/^\/+|\/+$/g, "");
-  return path ? path.replace(/[^a-zA-Z0-9-_]+/g, "_") : "home";
 }
