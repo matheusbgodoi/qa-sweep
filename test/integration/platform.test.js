@@ -105,8 +105,12 @@ describe("interrupting a run", () => {
       writeFileSync(join(cwd, "qa-sweep.config.json"), JSON.stringify(config));
       const child = spawn(process.execPath, [BIN, "layout"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
+      let errors = "";
       child.stdout.on("data", (chunk) => {
         output += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        errors += chunk;
       });
       const closed = new Promise((done) => child.on("close", (code) => done(code)));
       await new Promise((done) => setTimeout(done, 3000));
@@ -116,7 +120,8 @@ describe("interrupting a run", () => {
       if (code === "still running") child.kill("SIGKILL");
       assert.equal(code, expected, output);
       assert.ok(Date.now() - sent < 6000, `took ${Date.now() - sent} ms`);
-      assert.match(output, /Interrupted/);
+      assert.match(errors, new RegExp(`✗ Interrupted \\(${signal}\\): closing the browsers`), errors);
+      assert.doesNotMatch(`${output}\n${errors}`, /Internal error|qa-sweep bug/, "a cancel is not a crash");
     });
 });
 
