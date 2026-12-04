@@ -87,6 +87,21 @@ const HANDLERS = {
         "content-security-policy-report-only": "connect-src 'none'",
       },
     ),
+  "/security/csp-frames": (_req, res, ctx) =>
+    send(
+      res,
+      200,
+      page(
+        "Embeds",
+        `<h1>Embeds</h1><p>A refused widget and a frame whose own policy blocks its script.</p><iframe title="Widget" src="${ctx.altOrigin}/security/frame-refused" width="300" height="150"></iframe><iframe title="Inner" src="/security/frame-inner" width="300" height="150"></iframe>`,
+      ),
+    ),
+  "/security/frame-refused": (_req, res) =>
+    send(res, 200, page("Widget", "<p>widget</p>"), { "content-security-policy": "frame-ancestors 'none'" }),
+  "/security/frame-inner": (_req, res) =>
+    send(res, 200, page("Inner", "<p>inner frame</p><script>document.body.append('ran')</script>"), {
+      "content-security-policy": "script-src 'none'",
+    }),
   "/security/connect.js": (_req, res) => js(res, 'fetch("/security/connect-target").catch(() => {});'),
   "/security/connect-target": (_req, res) => send(res, 200, "ok", { "content-type": "text/plain" }),
 

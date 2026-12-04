@@ -88,6 +88,16 @@ describe("console signal", () => {
     assert.match(kept.message, /Content Security Policy/);
   });
 
+  it("keeps a frame-ancestors refusal: the embedding page gets no violation event for it", () => {
+    const refusal =
+      "Framing 'https://maps.vendor.invalid/' violates the following Content Security Policy directive: \"frame-ancestors 'none'\". The request has been blocked.";
+    const { firstParty } = classifyConsoleErrors([{ text: refusal, url: "" }], {
+      baseUrl: BASE,
+      dropCspViolations: true,
+    });
+    assert.deepEqual(firstParty, [refusal]);
+  });
+
   it("reports third-party errors at console.thirdParty, or not at all with off", async () => {
     const run = async (thirdParty) => {
       const page = fakePage();

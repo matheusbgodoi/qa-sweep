@@ -11,6 +11,8 @@ const MAX_TEXT = 200;
 const BLOCKED_BY_QA_SWEEP = /net::ERR_BLOCKED_BY_CLIENT/;
 /** The browser's console line for a CSP violation (Chromium and WebKit wordings). */
 const CSP_VIOLATION = /(violates the following Content Security Policy|of the Content Security Policy)/i;
+/** A refused embed fires no securitypolicyviolation event in the page: the console line is its only trace. */
+const FRAME_ANCESTORS = /frame-ancestors/i;
 
 /**
  * Calls `onError({ text, url })` for every console error and uncaught
@@ -58,7 +60,7 @@ export function classifyConsoleErrors(
   const thirdParty = [];
   for (const entry of entries) {
     if (BLOCKED_BY_QA_SWEEP.test(entry.text) || patterns.some((re) => re.test(entry.text))) continue;
-    if (dropCspViolations && CSP_VIOLATION.test(entry.text)) continue;
+    if (dropCspViolations && CSP_VIOLATION.test(entry.text) && !FRAME_ANCESTORS.test(entry.text)) continue;
     const ours = !entry.url || !/^https?:/.test(entry.url) || isFirstParty(entry.url, baseUrl, firstPartyOrigins);
     (ours ? firstParty : thirdParty).push(entry.text);
   }

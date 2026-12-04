@@ -87,6 +87,14 @@ function isPreviewToolbar(violation, pageUrl) {
   return PREVIEW_TOOLBAR_HOSTS.some((pattern) => pattern.test(host));
 }
 
+/** The init script runs in every frame: an embed with its own policy records its own violations. */
+async function violationsInEveryFrame(page) {
+  const perFrame = await Promise.all(
+    page.frames().map((frame) => frame.evaluate(() => window.__qaSweepCsp ?? []).catch(() => [])),
+  );
+  return perFrame.flat();
+}
+
 /** @type {import("./index.js").PageSignal} */
 export const cspViolationsSignal = {
   name: "csp-violations",
@@ -96,8 +104,7 @@ export const cspViolationsSignal = {
     await page.addInitScript(recordCspViolations, MAX_RECORDED);
     return {
       async collect() {
-        const violations = await page.evaluate(() => window.__qaSweepCsp ?? []).catch(() => []);
-        return cspViolationFindings(violations, { pageUrl: page.url() || ctx.baseUrl });
+        return cspViolationFindings(await violationsInEveryFrame(page), { pageUrl: page.url() || ctx.baseUrl });
       },
     };
   },

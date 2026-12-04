@@ -107,6 +107,21 @@ describe("security: CSP", () => {
     }
   });
 
+  it("reports violations inside frames and a refused frame-ancestors embed", async () => {
+    const config = configFor({ routes: ["/security/csp-frames"], engines: ["chromium", "webkit"] });
+    await runLayout(config, { log: silent });
+    for (const engine of ["chromium", "webkit"]) {
+      const [row] = readJson(config, `layout-${engine}`);
+      const all = JSON.stringify(row.findings);
+      const inner = row.findings.find((f) => f.rule === "security/csp-blocked");
+      assert.match(inner?.target ?? "", /^script-src(-elem)? inline$/, `${engine}: ${all}`);
+      const refused = row.findings.find(
+        (f) => /^page\/.*console-error$/.test(f.rule) && /frame-ancestors/.test(f.message),
+      );
+      assert.ok(refused, `${engine}: the refused embed is still reported: ${all}`);
+    }
+  });
+
   it("does not listen when security.cspViolations is false", async () => {
     const config = configFor({ routes: ["/security/csp-violation"], security: { cspViolations: false } });
     await runLayout(config, { log: silent });
