@@ -119,13 +119,32 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 
 | Rule | Default | What it means |
 |---|---|---|
-| `security/hsts` | warning | HTTPS response without Strict-Transport-Security. |
-| `security/csp` | warning | No Content-Security-Policy header. |
+| `security/hsts` | warning | HTTPS response without a working Strict-Transport-Security: missing, without max-age, or max-age=0 (HSTS disabled). A max-age under 180 days is reported as info. |
+| `security/csp` | warning | No enforced Content-Security-Policy (neither header nor <meta>; a Report-Only policy enforces nothing). |
+| `security/csp-meta-only` | info | The CSP is only in <meta http-equiv>: browsers ignore frame-ancestors, report-uri/report-to and sandbox there. |
+| `security/csp-no-script-restriction` | warning | No enforced CSP restricts scripts (no script-src-elem, script-src or default-src): any script runs. |
+| `security/csp-unsafe-inline` | info | Every enforced CSP allows 'unsafe-inline' scripts without a nonce, hash or 'strict-dynamic' (which would make browsers ignore it): injected inline scripts run. |
+| `security/csp-wildcard-script` | info | Every enforced CSP lets scripts load from any host (*, http:, https:, data: or blob:). |
+| `security/csp-hardening` | info | CSP hardening notes: plugins not restricted (object-src), a nonce/hash policy without base-uri, or 'unsafe-eval'. |
+| `security/csp-static-nonce` | error | The CSP nonce is the same in two loads of the page (usually CDN-cached HTML): a known nonce protects nothing. Warning when another policy still restricts inline scripts. |
+| `security/csp-blocked` | error | The enforced CSP blocked something the page asked for while it was measured: a feature is broken. |
+| `security/csp-report-only` | warning | A Report-Only CSP reported a violation: it will break the page when the policy is enforced. |
 | `security/content-type-options` | warning | X-Content-Type-Options is not 'nosniff'. |
-| `security/frame-options` | warning | Neither CSP frame-ancestors nor X-Frame-Options protects against clickjacking. |
-| `security/referrer-policy` | info | No Referrer-Policy header. |
-| `security/cookie-flags` | warning | A cookie set over HTTPS lacks Secure, or a session-like cookie lacks HttpOnly/SameSite. |
-| `security/source-map` | info | Production JavaScript source maps are publicly reachable. |
+| `security/frame-options` | warning | No working clickjacking protection: no CSP frame-ancestors that restricts framing and no valid X-Frame-Options (only DENY/SAMEORIGIN; ALLOW-FROM is ignored). Warning on pages with a form, password field or submit button; info elsewhere. |
+| `security/referrer-policy` | info | No Referrer-Policy header, or no-referrer-when-downgrade (info); unsafe-url is a warning. |
+| `security/local-headers` | info | The run is against a local or private host, where the headers a hosting platform adds in production are absent: header findings were downgraded to info (security.expectHeadersLocally keeps them). |
+| `security/version-disclosure` | info | Server, X-Powered-By or a similar header names a software version (one finding per origin). |
+| `security/cookie-flags` | warning | A cookie the app's server set (first-party Set-Cookie) lacks Secure over HTTPS, a session-like cookie lacks HttpOnly (CSRF cookies exempt), or SameSite=None comes without Secure. JS-set and third-party cookies are not judged. |
+| `security/source-map` | info | A first-party script or stylesheet has a publicly reachable source map (sourcesContent exposes the source). |
+| `security/secret-in-bundle` | error | A credential with a provider prefix (Stripe, AWS, GitHub, Slack, OpenAI, Anthropic, SendGrid, npm, a private key, a Supabase service_role JWT) is in a first-party script, inline script or hydration data. Reported redacted; test keys are info. |
+| `security/compromised-script-host` | error | A script or stylesheet comes from a host that served malware (polyfill.io incident, June 2024). |
+| `security/unpinned-cdn-script` | warning | A unpkg/jsDelivr URL without an exact version (no @version, @latest, a range or a branch): it can change. |
+| `security/sri-missing` | info | A versioned file from a static library CDN has no integrity attribute; integrity without crossorigin is a warning (the browser blocks the file). |
+| `security/error-disclosure` | error | An error response shows a debug page (Werkzeug, Django DEBUG, Laravel: error) or a stack trace (warning). Only 4xx/5xx bodies are scanned; the report names the signature, never the content. |
+| `security/http-not-redirected` | error | http://<host>/ serves the site or redirects to a non-https URL. A first redirect to another host is info. |
+| `security/exposed-file` | error | Opt-in probe (security.probes.exposedFiles): /.git or /.env is publicly readable (format-verified; content never stored). |
+| `security/cors-reflection` | error | Opt-in probe (security.probes.cors): the page reflects any Origin with Access-Control-Allow-Credentials. Warning when no session cookie is SameSite=None. |
+| `security/insecure-form-action` | error | A form on an https page submits to http:, or a password field is on a non-local http page. |
 
 ## visual
 

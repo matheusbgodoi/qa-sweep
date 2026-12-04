@@ -109,7 +109,8 @@ describe("seo", () => {
 
 describe("security", () => {
   it("passes hardened headers and reports their absence", async () => {
-    const config = configFor({ routes: ["/secure", "/clean"] });
+    // 127.0.0.1 is a local host: header findings count only with expectHeadersLocally (D12).
+    const config = configFor({ routes: ["/secure", "/clean"], security: { expectHeadersLocally: true } });
     assert.equal(await runSecurity(config, { log: silent }), 1);
     const [secure, clean] = readJson(config, "security");
     assert.deepEqual(secure.findings, []);
@@ -185,7 +186,12 @@ describe("pseudo-locale", () => {
 
 describe("qa-sweep all", () => {
   it("runs the configured checks into one HTML report", async () => {
-    const config = configFor({ routes: ["/seo"], checks: ["seo", "security", "layout"], reporters: ["html", "junit"] });
+    const config = configFor({
+      routes: ["/seo"],
+      checks: ["seo", "security", "layout"],
+      reporters: ["html", "junit"],
+      security: { expectHeadersLocally: true },
+    });
     const code = await runAll(config, { log: silent });
     assert.equal(code, 1, "the fixture server sends no security headers");
     const results = JSON.parse(readFileSync(join(config.outDir, "results.json"), "utf8"));
