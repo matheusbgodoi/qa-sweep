@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cookie banner and accordion</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input, textarea { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .cookies { position: fixed; left: 0; right: 0; bottom: 0; background: #eee; padding: 8px 16px; display: flex; gap: 8px; align-items: center; }
+  summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; }
+  main { padding: 16px 16px 120px; }
+</style></head>
+<body><main>
+  <h1>Shipping</h1>
+  <details><summary>Shipping details</summary><p>Orders ship within two business days from our warehouse.</p></details>
+</main>
+<!-- A visible, non-modal cookie banner with role=dialog, present before any step (Cookiebot/Didomi style). -->
+<div class="cookies" role="dialog" aria-label="Cookie consent"><p>We use cookies.</p><button type="button">Accept</button></div>
+</body></html>

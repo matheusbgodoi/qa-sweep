@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escape with a kept-mounted dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input, textarea { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Preferences</h1>
+  <button type="button" id="open">Open modal</button>
+  <!-- Kept mounted while closed (MUI keepMounted / Radix forceMount): must never count as open. -->
+  <div role="dialog" aria-label="Kept mounted preferences" style="display: none"><p>Hidden preferences</p></div>
+  <div role="dialog" aria-label="Invisible overlay" style="position: fixed; inset: 0; visibility: hidden; opacity: 0"></div>
+  <div id="root"></div>
+</main>
+<script>
+  const open = document.getElementById("open");
+  const root = document.getElementById("root");
+  open.addEventListener("click", () => {
+    root.innerHTML =
+      '<div class="modal" role="dialog" aria-modal="true" aria-label="Modal"><p>Hello</p><button type="button" id="close">Close</button></div>';
+    document.getElementById("close").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !root.firstChild) return;
+    root.innerHTML = "";
+    open.focus();
+  });
+</script>
+</body></html>

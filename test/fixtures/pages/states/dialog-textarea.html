@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback dialog (textarea)</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input, textarea { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .dialog { position: fixed; top: 0; left: 0; right: 0; height: 818px; background: #fff; padding: 16px; box-sizing: border-box; }
+  .dialog .send { position: absolute; top: 761px; left: 16px; }
+</style></head>
+<body><main>
+  <h1>Help</h1>
+  <button type="button" id="open">Give feedback</button>
+</main>
+<div id="portal"></div>
+<script>
+  const open = document.getElementById("open");
+  const portal = document.getElementById("portal");
+  open.addEventListener("click", () => {
+    portal.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="Feedback">
+      <label>Email <input type="email" class="email"></label>
+      <textarea class="notes" aria-label="Notes" style="height: 80px; overflow-y: auto">Line one of a long prefilled note.
+Line two.
+Line three.
+Line four.
+Line five.
+Line six.
+Line seven.
+Line eight.</textarea>
+      <button type="button" class="send">Send feedback</button></div>`;
+    portal.querySelector("input").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !portal.firstChild) return;
+    portal.innerHTML = "";
+    open.focus();
+  });
+</script>
+</body></html>

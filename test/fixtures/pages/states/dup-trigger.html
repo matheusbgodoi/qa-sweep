@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duplicate responsive trigger</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+</style></head>
+<body>
+<!-- The desktop copy comes first in the DOM and is hidden on this page. -->
+<nav class="desktop" style="display: none"><button type="button" class="menu-btn">Open menu</button></nav>
+<header><button type="button" class="menu-btn" id="open">Open menu</button></header>
+<main><h1>Store</h1><p>Products and offers.</p></main>
+<div class="modal" role="dialog" aria-modal="true" aria-label="Menu" id="menu" hidden><a href="#a">Shop</a> <button type="button" id="close">Close</button></div>
+<script>
+  const menu = document.getElementById("menu");
+  for (const button of document.querySelectorAll(".menu-btn"))
+    button.addEventListener("click", () => {
+      menu.hidden = false;
+      document.getElementById("close").focus();
+    });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || menu.hidden) return;
+    menu.hidden = true;
+    document.getElementById("open").focus();
+  });
+</script>
+</body></html>
