@@ -69,7 +69,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "docs": "node scripts/generate-docs.js",
-    "docs:check": "node scripts/generate-docs.js && git diff --exit-code -- docs/rules.md",
+    "docs:check": "node scripts/generate-docs.js && git diff --exit-code -- docs/rules.md README.md",
     "prepublishOnly": "npm run lint && npm test"
   },
   "dependencies": {
