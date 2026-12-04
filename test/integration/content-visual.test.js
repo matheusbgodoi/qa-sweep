@@ -295,6 +295,17 @@ describe("visual", () => {
     assert.deepEqual(rulesOf(readJson(shorter, "visual-chromium")[0]), ["visual/size-changed"]);
   });
 
+  it("stepped mode names the step and its scroll offset in a diff", async () => {
+    const baselineDir = tmp();
+    const stepped = (baseUrl) =>
+      configFor({ baseUrl, routes: ["/clean"], visual: { baselineDir, stepped: true, maxDiffPixelRatio: 0.001 } });
+    await runVisual(stepped(server.baseUrl), { log: silent });
+    const red = stepped(`${server.baseUrl}/red`);
+    assert.equal(await runVisual(red, { log: silent }), 1);
+    const [diff] = findingsOf(readJson(red, "visual-chromium"), "visual/diff");
+    assert.match(diff.message, /^step 1 of \d+ \(scrolled 0px\): \d+ pixels differ .*visual\.mask/);
+  });
+
   it("full-page mode reports visual/size-changed when the page height changes", async () => {
     const baselineDir = tmp();
     await runVisual(scenes("v1", { baselineDir }), { log: silent });

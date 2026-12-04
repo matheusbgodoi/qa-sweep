@@ -68,12 +68,18 @@ export function runVisual(config, { update = false, ...io } = {}) {
             const findings = [];
             const screenshots = [];
             try {
-              const { screen, images, blankRatio } = await capture({ browser, route, profile, devices, config });
+              const { screen, images, offsets, blankRatio } = await capture({
+                browser,
+                route,
+                profile,
+                devices,
+                config,
+              });
               // Never compare with, or write, a baseline of a screen that is not the route.
               if (!screen.audited) findings.push(notAuditedFinding(screen));
               else {
                 const compared = config.visual.stepped
-                  ? compareSteps({ steps: images, stem, baselineDir, outDir, update, config })
+                  ? compareSteps({ steps: images, offsets, stem, baselineDir, outDir, update, config })
                   : compareWithBaseline({
                       actual: images[0],
                       baselinePath: update
@@ -136,7 +142,7 @@ export function resolveBaseline(baselineDir, route, routes, suffix, log = () => 
  *
  * @returns {{ findings: import("../lib/rules.js").Finding[], screenshots: string[] }}
  */
-function compareWithBaseline({ actual, baselinePath, name, outDir, update, config }) {
+function compareWithBaseline({ actual, baselinePath, name, outDir, update, config, where = "" }) {
   if (update || !existsSync(baselinePath)) {
     writeFileSync(baselinePath, actual);
     return {
@@ -164,7 +170,7 @@ function compareWithBaseline({ actual, baselinePath, name, outDir, update, confi
     findings: [
       finding(
         "visual/diff",
-        `${result.diffPixels} pixels differ (${percent(result.ratio)}% > ${percent(config.visual.maxDiffPixelRatio)}%)`,
+        `${where}${result.diffPixels} pixels differ (${percent(result.ratio)}% > ${percent(config.visual.maxDiffPixelRatio)}%) — a looping demo or carousel? hide it with visual.mask`,
         { target: name },
       ),
     ],
@@ -179,7 +185,7 @@ function compareWithBaseline({ actual, baselinePath, name, outDir, update, confi
  *
  * @returns {{ findings: import("../lib/rules.js").Finding[], screenshots: string[] }}
  */
-function compareSteps({ steps, stem, baselineDir, outDir, update, config }) {
+function compareSteps({ steps, offsets = [], stem, baselineDir, outDir, update, config }) {
   const stepName = (index) => `${stem}-${String(index + 1).padStart(2, "0")}.png`;
   const existing = baselineSteps(baselineDir, stem);
   if (update || !existing.length) {
@@ -222,6 +228,7 @@ function compareSteps({ steps, stem, baselineDir, outDir, update, config }) {
       outDir,
       update: false,
       config,
+      where: `step ${index + 1} of ${steps.length}${offsets[index] === undefined ? "" : ` (scrolled ${offsets[index]}px)`}: `,
     }),
   );
   return {
@@ -285,10 +292,33 @@ function blankCaptureFindings(blankRatio, stem, config) {
   return [
     finding(
       "visual/blank-capture",
-      `${Math.round(blankRatio * 100)}% of the page captured blank — scroll-driven scenes render blank in a full-page capture; use visual.stepped`,
+      `${Math.round(blankRatio * 100)}% of the page captured blank — scroll-driven scenes render blank in a full-page capture; use visual.stepped (and visual.mask for looping demos)`,
       { target: stem },
     ),
   ];
+}
+
+const SETTLE_INTERVAL_MS = 150;
+const SETTLE_TRIES = 6;
+
+/**
+ * Shoots until two consecutive captures are identical (at most SETTLE_TRIES),
+ * like Playwright's toHaveScreenshot: a scroll step can catch a reveal or a
+ * timer-driven change halfway, and that half-way frame differs on every run.
+ *
+ * @param {() => Promise<Buffer>} shoot
+ * @param {() => Promise<unknown>} wait
+ * @returns {Promise<Buffer>} the settled capture, or the last one when the region never settles
+ */
+export async function captureSettled(shoot, wait) {
+  let previous = await shoot();
+  for (let i = 1; i < SETTLE_TRIES; i++) {
+    await wait();
+    const next = await shoot();
+    if (next.equals(previous)) return next;
+    previous = next;
+  }
+  return previous;
 }
 
 async function capture({ browser, route, profile, devices, config }) {
@@ -317,14 +347,21 @@ async function capture({ browser, route, profile, devices, config }) {
       return { screen, images: [image], blankRatio };
     }
     const images = [];
+    const offsets = [];
     await scrollThrough(page, {
       maxSteps: config.maxScrollSteps,
       afterStep: async () => {
-        images.push(await shoot(false));
+        offsets.push(Math.round(await page.evaluate(() => window.scrollY)));
+        images.push(
+          await captureSettled(
+            () => shoot(false),
+            () => page.waitForTimeout(SETTLE_INTERVAL_MS),
+          ),
+        );
       },
     });
     // Each step shows what a reader sees at that scroll position: nothing to second-guess.
-    return { screen, images, blankRatio: 0 };
+    return { screen, images, offsets, blankRatio: 0 };
   } finally {
     await context.close().catch(() => {});
   }

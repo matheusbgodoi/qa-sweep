@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { resolveBaseline } from "../../src/commands/visual.js";
+import { captureSettled, resolveBaseline } from "../../src/commands/visual.js";
 import { legacyRouteSlug, routeSlug } from "../../src/lib/urls.js";
 
 const SUFFIX = "-chromium-laptop-darwin.png";
@@ -42,5 +42,33 @@ describe("resolveBaseline (D27 follow-up)", () => {
     writeFileSync(join(dir, `${legacyRouteSlug(route)}${SUFFIX}`), "legacy");
     writeFileSync(join(dir, `${routeSlug(route)}${SUFFIX}`), "new");
     assert.equal(resolveBaseline(dir, route, [route], SUFFIX), join(dir, `${routeSlug(route)}${SUFFIX}`));
+  });
+});
+
+describe("captureSettled", () => {
+  const sequence = (...frames) => {
+    let index = 0;
+    const shots = [];
+    return {
+      shoot: async () => {
+        const frame = Buffer.from(frames[Math.min(index++, frames.length - 1)]);
+        shots.push(frame.toString());
+        return frame;
+      },
+      shots,
+    };
+  };
+  const noWait = async () => {};
+
+  it("shoots until two consecutive captures match: a half-way frame is never kept", async () => {
+    const { shoot, shots } = sequence("fading-1", "fading-2", "settled", "settled");
+    assert.equal((await captureSettled(shoot, noWait)).toString(), "settled");
+    assert.deepEqual(shots, ["fading-1", "fading-2", "settled", "settled"]);
+  });
+
+  it("stops after a bounded number of tries on a region that never settles", async () => {
+    const { shoot, shots } = sequence(..."abcdefghij".split(""));
+    assert.equal((await captureSettled(shoot, noWait)).toString(), "f");
+    assert.equal(shots.length, 6);
   });
 });
