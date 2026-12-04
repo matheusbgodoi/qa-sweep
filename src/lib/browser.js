@@ -385,7 +385,8 @@ async function followRedirect(route, response, rules, merged) {
     const keepHeaders = merged && (await chainStaysOnOrigin(route, response, rules.origin, merged));
     return route.continue(keepHeaders ? { headers: merged } : undefined);
   }
-  const final = await followChainLikeABrowser(route, response, rules);
+  // A hop that fails fails the request: continuing would send the POST a second time.
+  const final = await followChainLikeABrowser(route, response, rules).catch(() => null);
   return final ? route.fulfill({ response: final }) : route.abort("failed");
 }
 
