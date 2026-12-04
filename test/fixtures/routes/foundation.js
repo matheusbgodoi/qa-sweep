@@ -13,7 +13,7 @@ const page = (title, body) =>
 
 /** Server hits per "METHOD path?query" under /foundation/count/, reset by GET /foundation/hits?reset. */
 let hits = {};
-/** What the alt origin received under /foundation/alt/: the path and whether x-secret came along. */
+/** What the alt origin received under /foundation/alt/: the path and which credentials came along. */
 let altSeen = [];
 
 /** @type {(req: any, res: any, url: URL, ctx: { baseUrl: string, altOrigin: string, dispatch: Function }) => Promise<boolean>} */
@@ -31,12 +31,37 @@ export default async function foundationRoutes(req, res, url, ctx) {
   if (path.startsWith("/foundation/count/")) {
     const key = `${req.method} ${path.slice("/foundation/count".length)}${url.search}`;
     hits[key] = (hits[key] ?? 0) + 1;
-    return countedRoute(res, url, hits[key]);
+    return countedRoute(req, res, url, hits[key]);
   }
   if (path.startsWith("/foundation/alt/")) {
-    altSeen.push({ path: path + url.search, secret: req.headers["x-secret"] ?? null, host: req.headers.host });
-    res.writeHead(200, { "content-type": "image/svg+xml", "access-control-allow-origin": "*" });
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization" };
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, cors);
+      res.end();
+      return true;
+    }
+    altSeen.push({
+      path: path + url.search,
+      secret: req.headers["x-secret"] ?? null,
+      authorization: req.headers.authorization ?? null,
+      cookie: req.headers.cookie ?? null,
+      host: req.headers.host,
+    });
+    res.writeHead(200, { "content-type": "image/svg+xml", ...cors });
     res.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+    return true;
+  }
+  if (path === "/foundation/own-auth") {
+    // The page calls another origin (its API) with its own bearer token.
+    const api = `${ctx.altOrigin}/foundation/alt/api`;
+    html(
+      res,
+      200,
+      page(
+        "Own auth",
+        `<h1>Account</h1><p>Loads the account from the API.</p><script>fetch("${api}", { headers: { Authorization: "Bearer page-token" } }).then((r) => { document.body.dataset.status = r.status; }, () => { document.body.dataset.status = "error"; })</script>`,
+      ),
+    );
     return true;
   }
   if (path === "/foundation/rate-limited" || path === "/foundation/rate-once") {
@@ -143,13 +168,52 @@ export default async function foundationRoutes(req, res, url, ctx) {
   return false;
 }
 
+const readBody = (req) =>
+  new Promise((done) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => done(body));
+  });
+
 /**
  * /count/once?token=… redirects to /count/ok on its first hit only (a one-time
  * link), then to /count/used. /count/form posts to /count/submit, which
- * answers 303 → /count/done (post/redirect/get).
+ * answers 303 → /count/done (post/redirect/get). /count/api-page posts with
+ * fetch to /count/api/see-other (303 → /count/api/done) and to
+ * /count/api/temporary (307 → /count/api/moved, which echoes what it got).
  */
-function countedRoute(res, url, hit) {
+async function countedRoute(req, res, url, hit) {
   const path = url.pathname.slice("/foundation/count".length);
+  const redirects = {
+    "/api/see-other": [303, "/foundation/count/api/done"],
+    "/api/temporary": [307, "/foundation/count/api/moved"],
+  };
+  if (redirects[path]) {
+    await readBody(req);
+    res.writeHead(redirects[path][0], { location: redirects[path][1] });
+    res.end();
+    return true;
+  }
+  if (path === "/api/done" || path === "/api/moved") {
+    const echo = { method: req.method, body: await readBody(req), secret: req.headers["x-secret"] ?? null };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(echo));
+    return true;
+  }
+  if (path === "/api-page") {
+    const post = (to) => `fetch("${to}", { method: "POST", body: "payload" }).then((r) => r.json(), () => "error")`;
+    html(
+      res,
+      200,
+      page(
+        "Fetch posts",
+        `<h1>Fetch posts</h1><p>Posts twice.</p><script>Promise.all([${post("/foundation/count/api/see-other")}, ${post("/foundation/count/api/temporary")}]).then((answers) => { document.body.dataset.answers = JSON.stringify(answers); })</script>`,
+      ),
+    );
+    return true;
+  }
   if (path === "/once") {
     res.writeHead(302, { location: hit === 1 ? "/foundation/count/ok" : "/foundation/count/used" });
     res.end();

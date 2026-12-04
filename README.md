@@ -545,7 +545,7 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `seedRandom` | `null` | Seed for a deterministic `Math.random` in every page. |
 | `classicScrollbars` | `true` | Chromium `layout`, `states` and `a11y` use classic, space-taking scrollbars (Windows/Linux desktops) on **every** non-touch Chromium profile, including `macbook-*` ones; `false` gives overlay scrollbars (macOS). A `100vw` overflow reported on a Mac profile is the Windows experience. |
 | `screenshotFormat` | `png` | `png` or `jpeg` for layout and states screenshots. |
-| `stripUpgradeInsecureRequests` | `true` | Remove only that CSP directive from documents so WebKit can load `http://localhost` assets. |
+| `stripUpgradeInsecureRequests` | `true` | Remove only that CSP directive from documents served over `http` on a loopback or private host, so WebKit can load their assets. To do it qa-sweep fetches such documents itself, and WebKit cannot take a fetched redirect: a redirecting local document reaches the server twice in WebKit. Set `false` when a local WebKit run must follow one-time links (magic links, token callbacks). |
 | `navigationTimeoutMs` | `45000` | Page load timeout. |
 | `networkIdleTimeoutMs` | `5000` | Cap on waiting for network idle (pages that poll never get there). |
 | `settleMs` | `700` | Pause after load before measuring. |
@@ -631,7 +631,12 @@ never to third parties, and re-checked on every redirect hop (a same-origin imag
 redirects to a bucket or CDN reaches it without them). In Chromium each hop is decided as
 it happens, so nothing is requested twice. In WebKit qa-sweep has to request a redirecting
 same-origin URL itself first to see where the chain ends, so the first hop reaches the
-server twice (avoid one-time links there), and a form post is sent without `auth.headers`:
+server twice (avoid one-time links there), and a form post is sent without `auth.headers`.
+A `fetch`/XHR POST is sent once: when it is redirected, qa-sweep follows the chain the way
+the browser would (a 303 becomes a GET, a 307/308 resends the body) and hands the final
+answer to the page. Cookies are never copied into a request: the browser attaches them, per
+origin, on every hop. A request the page sends to another origin keeps its own headers
+(its own `Authorization` to its API stays):
 
 ```json
 {

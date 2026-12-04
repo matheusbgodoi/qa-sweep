@@ -65,7 +65,10 @@ All notable changes to this project are documented here. The format follows
 - `perf` with `auth.headers` measures through the throttled network (it measured at
   localhost speed before), without requesting the document twice.
 - In Chromium a redirect reaches the server once, so one-time links (`?token=`) still work.
-  In WebKit a form post answered with a redirect lands on its target.
+  In WebKit a form post answered with a redirect lands on its target, and a `fetch`/XHR POST
+  answered 303 or 307 with `auth.headers` reaches its Location once, with the right method.
+  WebKit still requests a redirecting local document twice while
+  `stripUpgradeInsecureRequests` is on (documented).
 - SIGINT / SIGTERM stop a run (exit 130 / 143). Before, Playwright closed the browser,
   qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it.
 - A first route that does not load no longer aborts the run as an internal error; a broken
@@ -89,7 +92,9 @@ All notable changes to this project are documented here. The format follows
 - A credential the scanner recognises is redacted in every finding and raw value, not only
   in `security/secret-in-bundle`.
 - `auth.headers` and credentials never follow a redirect to another origin (Node probes and
-  browser, every hop, every check including `perf`).
+  browser, every hop, every check including `perf`). In Chromium with `auth.headers`, the
+  app's session cookies no longer follow a redirected local document to another origin, and
+  the page's own headers to other origins (its `Authorization` to its API) are left alone.
 - The GitHub Action no longer interpolates inputs into shell scripts and pins its release.
 
 ## [1.0.0] — 2026-12-03

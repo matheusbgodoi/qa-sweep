@@ -213,6 +213,7 @@ export async function createQaContext(browser, contextOptions, config, { interce
     shouldBlock: blockPredicate(config),
     blocked,
     engine,
+    apiRequest: context.request,
   };
   if (rules.strip || rules.routeHeaders || rules.shouldBlock)
     await context.route("**/*", (route) => handleRoute(route, rules));
@@ -224,12 +225,14 @@ export async function createQaContext(browser, contextOptions, config, { interce
 
 /**
  * Chromium: adds `headers` to every request and every redirect hop on
- * `origin`, and removes them from any hop that leaves it. A CDP Fetch client
- * sees each hop separately (Playwright's route.continue() would apply its
- * headers to every hop, and a pre-fetch would send each request twice and
- * distort timing). Every page the context opens gets the hook before its
- * first request; a popup the page opens itself may load its first document
- * without the headers (never with them on another origin).
+ * `origin`, and removes them from a redirect hop that leaves it. Requests the
+ * page itself sends to other origins go out untouched (its own Authorization
+ * to its API stays). A CDP Fetch client sees each hop separately (Playwright's
+ * route.continue() would apply its headers to every hop, and a pre-fetch would
+ * send each request twice and distort timing). Every page the context opens
+ * gets the hook before its first request; a popup the page opens itself may
+ * load its first document without the headers (never with them on another
+ * origin).
  */
 function addHeadersPerHop(context, origin, headers) {
   const names = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
@@ -241,12 +244,11 @@ function addHeadersPerHop(context, origin, headers) {
   };
   const hookPage = async (page) => {
     const cdp = await context.newCDPSession(page);
-    cdp.on("Fetch.requestPaused", ({ requestId, request }) => {
-      const kept = Object.entries(request.headers)
-        .filter(([name]) => !names.has(name.toLowerCase()))
-        .map(([name, value]) => ({ name, value }));
+    cdp.on("Fetch.requestPaused", ({ requestId, request, redirectedRequestId }) => {
       const onOrigin = safeOrigin(request.url) === origin;
-      cdp.send("Fetch.continueRequest", { requestId, headers: onOrigin ? [...kept, ...added] : kept }).catch(() => {});
+      const override =
+        onOrigin || redirectedRequestId ? headersForHop(request.headers, names, onOrigin ? added : []) : null;
+      cdp.send("Fetch.continueRequest", { requestId, ...(override ? { headers: override } : {}) }).catch(() => {});
     });
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   };
@@ -259,6 +261,19 @@ function addHeadersPerHop(context, origin, headers) {
   context.on("page", (page) => {
     hook(page).catch(() => {});
   });
+}
+
+/**
+ * The header list for one hop: the request's own headers without the
+ * configured names, plus `added`. Never Cookie: an explicit Cookie override
+ * sticks to the request and would follow a redirect to another origin, while
+ * the network stack attaches the right cookies to every hop by itself.
+ */
+function headersForHop(requestHeaders, names, added) {
+  const kept = Object.entries(requestHeaders)
+    .filter(([name]) => !names.has(name.toLowerCase()) && name.toLowerCase() !== "cookie")
+    .map(([name, value]) => ({ name, value }));
+  return [...kept, ...added];
 }
 
 /** localStorage, cookies, fixed clock and seeded Math.random. */
@@ -359,9 +374,9 @@ const isReplayable = (request) => ["GET", "HEAD"].includes(request.method());
  * fulfilled 3xx itself, so each hop reaches the server once. WebKit refuses a
  * fulfilled 3xx (the navigation would hang until its timeout), so a GET or
  * HEAD hop is requested again with route.continue(), carrying the auth headers
- * only when every hop stays on the app's origin. Other WebKit subresources
- * continue to the Location with a GET (a 303 after a post) instead of posting
- * twice.
+ * only when every hop stays on the app's origin. Any other WebKit subresource
+ * (a fetch POST) cannot be sent twice: its redirect chain is followed here and
+ * the final answer fulfilled.
  */
 async function followRedirect(route, response, rules, merged) {
   const request = route.request();
@@ -370,7 +385,8 @@ async function followRedirect(route, response, rules, merged) {
     const keepHeaders = merged && (await chainStaysOnOrigin(route, response, rules.origin, merged));
     return route.continue(keepHeaders ? { headers: merged } : undefined);
   }
-  return route.continue({ url: new URL(response.headers().location, request.url()).href, method: "GET" });
+  const final = await followChainLikeABrowser(route, response, rules);
+  return final ? route.fulfill({ response: final }) : route.abort("failed");
 }
 
 const MAX_REDIRECT_HOPS = 10;
@@ -387,6 +403,48 @@ async function chainStaysOnOrigin(route, response, origin, headers) {
   }
   return false;
 }
+
+/**
+ * Follows a non-replayable request's redirects the way the browser would: a
+ * 303, or a 301/302 answering a POST, becomes a bodiless GET; a 307/308 resends
+ * the method and body. The auth headers go only to hops on the app's origin.
+ * Returns the final answer, or null after too many hops.
+ */
+async function followChainLikeABrowser(route, response, rules) {
+  const request = route.request();
+  const pageHeaders = withoutNames(request.headers(), Object.keys(rules.headers ?? {}));
+  let url = request.url();
+  let method = request.method();
+  let postData = request.postDataBuffer() ?? undefined;
+  let hop = response;
+  for (let count = 0; count < MAX_REDIRECT_HOPS; count++) {
+    if (!isRedirect(hop)) return hop;
+    url = new URL(hop.headers().location, url).href;
+    if (becomesGet(hop.status(), method)) {
+      method = "GET";
+      postData = undefined;
+    }
+    const headers = safeOrigin(url) === rules.origin ? { ...pageHeaders, ...rules.headers } : pageHeaders;
+    // The context's own client: route.fetch() would put the original body back on a GET.
+    hop = postData
+      ? await route.fetch({ url, method, postData, headers, maxRedirects: 0 })
+      : await rules.apiRequest.fetch(url, {
+          method,
+          headers: withoutNames(headers, ["content-type", "content-length"]),
+          maxRedirects: 0,
+        });
+  }
+  return null;
+}
+
+/** Fetch standard: a 303 turns anything but HEAD into GET; a 301/302 turns a POST into GET. */
+const becomesGet = (status, method) =>
+  (status === 303 && method !== "HEAD") || ([301, 302].includes(status) && method === "POST");
+
+const withoutNames = (headers, names) => {
+  const drop = new Set(names.map((name) => name.toLowerCase()));
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name.toLowerCase())));
+};
 
 /**
  * http: on localhost or a private network: where WebKit's upgrade to https
@@ -423,6 +481,7 @@ export async function stripUpgradeInsecureRequests(context) {
       shouldBlock: null,
       blocked: new Set(),
       engine: context.browser()?.browserType().name(),
+      apiRequest: context.request,
     }),
   );
 }

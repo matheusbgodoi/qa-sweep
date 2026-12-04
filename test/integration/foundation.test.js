@@ -263,21 +263,31 @@ describe("redirects through qa-sweep's request handler", () => {
   const crossOriginHop = () => `/hop?to=${encodeURIComponent(`${server.altOrigin}/echo-headers`)}`;
   const chainLeavingOrigin = () => `/hop?to=${encodeURIComponent(crossOriginHop())}`;
 
+  // Synthetic credentials: a session cookie and an Authorization header, both scoped to the app's origin.
+  const withCredentials = () =>
+    configFor({
+      cookies: [{ name: "sid", value: "synthetic" }],
+      auth: { headers: { "x-secret": "S", Authorization: "Bearer configured" } },
+    });
+
   for (const engine of ["chromium", "webkit"]) {
     it(`${engine}: follows a same-origin redirect on a local host (strip on) and with auth.headers`, async () => {
       const strip = await echoAfter(engine, configFor({}), sameOriginHop);
       assert.equal(strip.url, `${server.baseUrl}/echo-headers`);
-      const withHeaders = await echoAfter(engine, configFor({ auth: { headers: { "x-secret": "S" } } }), sameOriginHop);
+      const withHeaders = await echoAfter(engine, withCredentials(), sameOriginHop);
       assert.equal(withHeaders.url, `${server.baseUrl}/echo-headers`);
       assert.equal(withHeaders.echoed["x-secret"], "S", "a chain that stays on the origin keeps the header");
+      assert.equal(withHeaders.echoed.authorization, "Bearer configured");
+      assert.equal(withHeaders.echoed.cookie, "sid=synthetic", "the app's own cookie still reaches the app");
     });
 
-    it(`${engine}: follows a cross-origin redirect without carrying auth.headers`, async () => {
-      const config = configFor({ auth: { headers: { "x-secret": "S" } } });
+    it(`${engine}: follows a cross-origin redirect without carrying auth.headers or the app's cookies`, async () => {
       for (const path of [crossOriginHop(), chainLeavingOrigin()]) {
-        const { url, echoed } = await echoAfter(engine, config, path);
+        const { url, echoed } = await echoAfter(engine, withCredentials(), path);
         assert.equal(url, `${server.altOrigin}/echo-headers`);
         assert.equal(echoed["x-secret"], undefined, path);
+        assert.equal(echoed.authorization, undefined, path);
+        assert.equal(echoed.cookie, undefined, path);
       }
     });
   }
@@ -317,14 +327,63 @@ describe("redirects through qa-sweep's request handler", () => {
       });
 
   for (const engine of ["chromium", "webkit"])
-    it(`${engine}: a same-origin image redirected to another origin never carries auth.headers there`, async () => {
-      const { altSeen } = await hitsAfter(engine, withSecret(), async (page) => {
+    for (const config of [() => configFor({}), withSecret])
+      it(`${engine}: a fetch POST answered 303 or 307 lands on the Location once${config === withSecret ? " with auth.headers" : ""}`, async () => {
+        let answers;
+        const { hits } = await hitsAfter(engine, config(), async (page) => {
+          await page.goto(`${server.baseUrl}/foundation/count/api-page`, { timeout: 8000 });
+          await page.waitForFunction(() => document.body.dataset.answers, null, { timeout: 8000 });
+          answers = JSON.parse(await page.evaluate(() => document.body.dataset.answers));
+        });
+        const secret = config === withSecret ? "S" : null;
+        assert.deepEqual(answers, [
+          { method: "GET", body: "", secret },
+          { method: "POST", body: "payload", secret },
+        ]);
+        assert.deepEqual(hits, {
+          "GET /api-page": 1,
+          "POST /api/see-other": 1,
+          "GET /api/done": 1,
+          "POST /api/temporary": 1,
+          "POST /api/moved": 1,
+        });
+      });
+
+  for (const engine of ["chromium", "webkit"])
+    it(`${engine}: a same-origin image redirected to another origin never carries auth.headers or cookies there`, async () => {
+      const { altSeen } = await hitsAfter(engine, withCredentials(), async (page) => {
         await page.goto(`${server.baseUrl}/foundation/avatar`, { timeout: 8000 });
         await page.waitForLoadState("networkidle");
       });
       assert.equal(altSeen.length, 1, JSON.stringify(altSeen));
-      assert.equal(altSeen[0].secret, null);
+      assert.deepEqual([altSeen[0].secret, altSeen[0].authorization, altSeen[0].cookie], [null, null, null]);
     });
+
+  for (const engine of ["chromium", "webkit"])
+    it(`${engine}: the page's own Authorization header to another origin is left alone`, async () => {
+      let status;
+      const { altSeen } = await hitsAfter(engine, withCredentials(), async (page) => {
+        await page.goto(`${server.baseUrl}/foundation/own-auth`, { timeout: 8000 });
+        await page.waitForFunction(() => document.body.dataset.status, null, { timeout: 8000 });
+        status = await page.evaluate(() => document.body.dataset.status);
+      });
+      assert.equal(status, "200");
+      assert.deepEqual(
+        altSeen.map((seen) => [seen.path, seen.authorization, seen.secret, seen.cookie]),
+        [["/foundation/alt/api", "Bearer page-token", null, null]],
+      );
+    });
+
+  // Documented limitation (README, stripUpgradeInsecureRequests): WebKit cannot take a fulfilled 3xx, so a
+  // redirecting local document it had to fetch (to strip the directive) is requested again by the browser.
+  it("webkit: a redirecting local document is requested twice while stripUpgradeInsecureRequests is on, once when off", async () => {
+    const once = (page) => page.goto(`${server.baseUrl}/foundation/count/once?token=abc`, { timeout: 8000 });
+    const stripped = await hitsAfter("webkit", configFor({}), once);
+    assert.deepEqual(stripped.hits, { "GET /once?token=abc": 2, "GET /used": 1 });
+    const kept = await hitsAfter("webkit", configFor({ stripUpgradeInsecureRequests: false }), once);
+    assert.equal(kept.url, `${server.baseUrl}/foundation/count/ok`);
+    assert.deepEqual(kept.hits, { "GET /once?token=abc": 1, "GET /ok": 1 });
+  });
 
   it("webkit: the wrong-screen guard reports a login redirect instead of a timeout", async () => {
     const config = configFor({
