@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] — unreleased
+## [1.1.0] — 2026-12-04
 
 1.1 is a trust release: a screen that was not the one requested is never audited as clean,
 every run says how much of its scope it covered, and dozens of false positives found by
