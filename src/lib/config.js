@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import Ajv from "ajv";
+import { DEPRECATED_RULES, isRunRule, RULES, severityRank } from "./rules.js";
 
 const require = createRequire(import.meta.url);
 const SCHEMA = require("../../schema/qa-sweep.schema.json");
@@ -14,6 +15,22 @@ export const CONFIG_FILE = CONFIG_FILES[0];
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 const validateAgainstSchema = ajv.compile(SCHEMA);
 
+/**
+ * Where a config came from on the command line, stored by `buildConfig` under a
+ * symbol so Ajv and JSON.stringify ignore it: `{ routesFromCli, configuredRoutes,
+ * checksFromCli, warnings }` (read by the coverage block and the CLI).
+ */
+export const CLI_SCOPE = Symbol.for("qa-sweep.cliScope");
+
+/** Config keys holding regular expressions (compiled up front so a typo fails before the run). */
+const REGEX_KEYS = [
+  ["links.ignore", (c) => c.links.ignore],
+  ["console.ignore", (c) => c.console.ignore],
+  ["network.block", (c) => c.network.block],
+  ["screen.blockedText", (c) => c.screen.blockedText.map((b) => b.pattern)],
+  ["screen.retry.pattern", (c) => (c.screen.retry.pattern ? [c.screen.retry.pattern] : [])],
+];
+
 /** The fully defaulted config, derived from the schema so docs and code cannot drift. */
 export const DEFAULT_CONFIG = Object.freeze(applyDefaults({}));
 
@@ -24,15 +41,17 @@ export function defineConfig(config) {
 
 /**
  * Loads the config file (JSON, or an ES module exporting the object) and
- * returns it validated and defaulted.
+ * returns it validated and defaulted, with non-fatal warnings (deprecated rule
+ * ids, ignored run/* overrides).
  *
  * @param {{ cwd?: string, path?: string, env?: Record<string, string | undefined> }} [options]
+ * @returns {Promise<{ config: Record<string, any>, source: string | null, warnings: string[] }>}
  */
 export async function loadConfig({ cwd = process.cwd(), path, env = process.env } = {}) {
   const file = path ? resolve(cwd, path) : CONFIG_FILES.map((name) => resolve(cwd, name)).find((f) => existsSync(f));
   if (!file || !existsSync(file)) {
     if (path) throw new ConfigError(`Config file not found: ${resolve(cwd, path)}`);
-    return { config: mergeConfig({}, { env }), source: null };
+    return { config: mergeConfig({}, { env }), source: null, warnings: [] };
   }
   let raw;
   if (/\.(mjs|js|cjs)$/.test(file)) {
@@ -45,7 +64,8 @@ export async function loadConfig({ cwd = process.cwd(), path, env = process.env 
       throw new ConfigError(`${file} is not valid JSON: ${error.message}`);
     }
   }
-  return { config: mergeConfig(raw, { env }), source: file };
+  const config = mergeConfig(raw, { env });
+  return { config, source: file, warnings: validateRuleKeys(config) };
 }
 
 /**
@@ -56,7 +76,26 @@ export async function loadConfig({ cwd = process.cwd(), path, env = process.env 
  */
 export function mergeConfig(raw, { env = process.env } = {}) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ConfigError("Config must be an object.");
-  return applyDefaults(interpolateEnv(structuredClone(raw), env));
+  return applyDefaults(interpolateEnv(cloneConfig(raw), env));
+}
+
+function cloneConfig(raw) {
+  try {
+    return structuredClone(raw);
+  } catch {
+    const at = uncloneablePath(raw, "") ?? "(root)";
+    throw new ConfigError(`Invalid config:\n  - ${at}: must be plain data (no functions, symbols or class instances)`);
+  }
+}
+
+function uncloneablePath(value, path) {
+  if (typeof value === "function" || typeof value === "symbol") return path || "(root)";
+  if (!value || typeof value !== "object") return null;
+  for (const [key, item] of Object.entries(value)) {
+    const found = uncloneablePath(item, path ? `${path}.${key}` : key);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** Re-validates a config after CLI flags changed it. */
@@ -71,16 +110,116 @@ function applyDefaults(config) {
     if (names.has(state.name)) throw new ConfigError(`Invalid config:\n  - states: name "${state.name}" is duplicated`);
     names.add(state.name);
   }
+  assertBaseUrlHasNoCredentials(config.baseUrl);
+  assertRegexesCompile(config);
+  const sweep = config.layout.widthSweep;
+  if (sweep && sweep.to < sweep.from)
+    throw new ConfigError("Invalid config:\n  - layout.widthSweep: to must be >= from");
+  validateRuleKeys(config);
   return config;
+}
+
+function assertBaseUrlHasNoCredentials(baseUrl) {
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new ConfigError("Invalid config:\n  - baseUrl: is not a valid URL");
+  }
+  if (url.username || url.password)
+    throw new ConfigError("baseUrl must not contain credentials; use auth.httpCredentials");
+}
+
+function assertRegexesCompile(config) {
+  for (const [key, read] of REGEX_KEYS)
+    for (const pattern of read(config)) {
+      try {
+        new RegExp(pattern);
+      } catch (error) {
+        throw new ConfigError(
+          `Invalid config:\n  - ${key}: ${JSON.stringify(pattern)} is not a valid regular expression (${error.message})`,
+        );
+      }
+    }
+}
+
+/**
+ * Checks every key of `rules` and every `waivers[].rule`: a catalog id, an
+ * `a11y/axe/<id>`, a `<prefix>/*` wildcard whose prefix exists, or a deprecated
+ * id. Unknown ids throw (with the closest id as a hint).
+ *
+ * @param {Record<string, any>} config
+ * @returns {string[]} warnings: deprecated ids, and run/* overrides that would lower a run rule (ignored)
+ */
+export function validateRuleKeys(config) {
+  const warnings = [];
+  const ids = [
+    ...Object.keys(config.rules ?? {}).map((id) => ["rules", id]),
+    ...(config.waivers ?? []).map((w, i) => [`waivers.${i}.rule`, w.rule]),
+  ];
+  for (const [where, id] of ids) {
+    if (DEPRECATED_RULES[id]) {
+      warnings.push(`${where}: "${id}" is deprecated; use "${DEPRECATED_RULES[id]}"`);
+      continue;
+    }
+    if (!isKnownRuleKey(id))
+      throw new ConfigError(`Invalid config:\n  - ${where}: unknown rule "${id}"${didYouMean(id)}`);
+  }
+  for (const [id, value] of Object.entries(config.rules ?? {})) {
+    const severity = typeof value === "object" && value !== null ? value.severity : value;
+    if (lowersRunRule(id, severity))
+      warnings.push(`rules["${id}"]: run/* findings can be raised but never lowered or turned off; ignored`);
+  }
+  return warnings;
+}
+
+function isKnownRuleKey(id) {
+  if (RULES[id]) return true;
+  if (/^a11y\/axe\/[a-z0-9-]+$/.test(id)) return true;
+  if (!id.endsWith("/*")) return false;
+  const prefix = id.slice(0, -2);
+  return prefix === "a11y/axe" || Object.keys(RULES).some((rule) => rule.startsWith(`${prefix}/`));
+}
+
+function lowersRunRule(id, severity) {
+  const affected = Object.keys(RULES).filter((rule) => isRunRule(rule) && (rule === id || id === "run/*"));
+  return affected.some((rule) => severityRank(severity) < severityRank(RULES[rule].severity));
+}
+
+function didYouMean(id) {
+  const candidates = [...Object.keys(RULES), ...Object.keys(DEPRECATED_RULES)];
+  let best = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    const distance = editDistance(id, candidate);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best && bestDistance <= Math.max(3, Math.floor(id.length / 3)) ? ` (did you mean "${best}"?)` : "";
+}
+
+/** Levenshtein distance. */
+function editDistance(a, b) {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++)
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    previous = current;
+  }
+  return previous[b.length];
 }
 
 /**
  * Replaces ${NAME} and ${NAME:-fallback} in every string, so secrets stay in
- * the environment instead of the config file.
+ * the environment instead of the config file. `$${` writes a literal `${`.
  */
 export function interpolateEnv(value, env) {
   if (typeof value === "string")
-    return value.replace(/\$\{([A-Z0-9_]+)(?::-([^}]*))?\}/gi, (_, name, fallback) => {
+    return value.replace(/\$?\$\{([A-Z0-9_]+)(?::-([^}]*))?\}/gi, (match, name, fallback) => {
+      if (match.startsWith("$$")) return match.slice(1);
       if (env[name] !== undefined) return env[name];
       if (fallback !== undefined) return fallback;
       throw new ConfigError(`Environment variable ${name} is not set (used in the config).`);
@@ -100,12 +239,12 @@ function formatErrors(errors) {
     .filter((e) => !underOneOf(e))
     .map((e) => {
       if (e.keyword === "oneOf") {
-        const at = e.instancePath.slice(1).replace(/\//g, ".") || "(root)";
+        const at = formatPath(e.instancePath);
         return /steps\.\d+$/.test(at)
           ? `${at}: a step needs exactly one of click {css|text|role}, fill + value, press, wait, goto`
           : `${at}: has an invalid shape (see schema/qa-sweep.schema.json)`;
       }
-      const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, ".") : "(root)";
+      const at = formatPath(e.instancePath);
       if (e.keyword === "additionalProperties") return `${at}: unknown key "${e.params.additionalProperty}"`;
       if (e.keyword === "enum") return `${at}: must be one of ${e.params.allowedValues.map(JSON.stringify).join(", ")}`;
       return `${at}: ${e.message}`;
@@ -113,6 +252,19 @@ function formatErrors(errors) {
   return `Invalid config:\n  - ${[...new Set(lines)].slice(0, 15).join("\n  - ")}`;
 }
 
+/** JSON pointer → readable path: /rules/a11y~1axe~1* → rules["a11y/axe/*"]. */
+function formatPath(pointer) {
+  if (!pointer) return "(root)";
+  const segments = pointer
+    .slice(1)
+    .split("/")
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  return segments
+    .map((segment, i) => (/[/.\s"]/.test(segment) ? `[${JSON.stringify(segment)}]` : i === 0 ? segment : `.${segment}`))
+    .join("");
+}
+
+/** A configuration problem; the CLI prints the message and exits 2. */
 export class ConfigError extends Error {
   name = "ConfigError";
 }

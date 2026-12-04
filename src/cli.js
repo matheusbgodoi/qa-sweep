@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { runA11y } from "./commands/a11y.js";
 import { runContentDiff } from "./commands/content-diff.js";
@@ -16,7 +16,7 @@ import { runSeo } from "./commands/seo.js";
 import { runStates } from "./commands/states.js";
 import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
-import { ConfigError, loadConfig, validateConfig } from "./lib/config.js";
+import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
 import { readPackageVersion } from "./lib/version.js";
@@ -31,8 +31,10 @@ Setup
   qa-sweep browsers [chromium] [webkit] [--with-deps]
                                                download the browsers matching qa-sweep's Playwright
   qa-sweep doctor [url]                        check Node, Playwright, browsers and the server
-  qa-sweep login [url] [--route /login] [--storage-state <file>]
-                                               sign in by hand once; saves cookies for authenticated sweeps
+  qa-sweep login [url] [--route /login] [--storage-state <file>] [--until-url <regex>]
+                [--until-cookie <name>] [--timeout <ms>] [--scripted]
+                                               sign in by hand once (or with auth.login steps when
+                                               --scripted); saves cookies for authenticated sweeps
   qa-sweep discover [url] [--write routes.json] list routes from sitemap.xml + crawl
   qa-sweep rules                               list every rule id with its default severity
 
@@ -66,7 +68,16 @@ Options
       --pseudo-locale <mode>  accented | rtl — rewrite text to expose i18n layout bugs
       --storage-state <file>  signed-in session from "qa-sweep login"
       --no-screenshots        measure only (much faster on re-checks)
+      --screenshot-format <f> png | jpeg (layout and states screenshots)
       --update                visual: accept the current screenshots as baselines
+      --summary               one console line per section instead of every finding
+      --expand                layout: open disclosure widgets before measuring
+      --widths <from-to:step> layout: measure every width in the range, e.g. 320-1600:20
+      --scroll-stops <list>   layout: scroll positions measured, e.g. 0,0.5,1
+      --extended-profiles     add Windows scaling, short laptop, tablet and ultrawide profiles
+      --clock <iso>           freeze Date at this instant (e.g. 2026-01-15T10:00:00Z)
+      --block-third-party     abort requests to origins that are not first-party
+      --page-delay <ms>       wait before every navigation (rate-limited servers)
   -h, --help                  show this help
   -v, --version               show the version
 
@@ -88,7 +99,20 @@ const OPTIONS = {
   "pseudo-locale": { type: "string" },
   "storage-state": { type: "string" },
   "no-screenshots": { type: "boolean" },
+  "screenshot-format": { type: "string" },
   update: { type: "boolean" },
+  summary: { type: "boolean" },
+  expand: { type: "boolean" },
+  widths: { type: "string" },
+  "scroll-stops": { type: "string" },
+  "extended-profiles": { type: "boolean" },
+  clock: { type: "string" },
+  "block-third-party": { type: "boolean" },
+  "page-delay": { type: "string" },
+  "until-url": { type: "string" },
+  "until-cookie": { type: "string" },
+  timeout: { type: "string" },
+  scripted: { type: "boolean" },
   only: { type: "string" },
   route: { type: "string" },
   write: { type: "string" },
@@ -141,7 +165,11 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
     return values.help ? 0 : 2;
   }
 
-  const config = () => buildConfig(values, args[0], cwd, env);
+  const config = async () => {
+    const built = await buildConfig(values, args[0], cwd, env);
+    for (const warning of built[CLI_SCOPE].warnings) log(`! config: ${warning}`);
+    return built;
+  };
   try {
     switch (command) {
       case "install":
@@ -157,7 +185,7 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
       case "doctor":
         return await runDoctor(await config(), { log });
       case "login":
-        return await runLogin(await config(), { log, cwd, out: values["storage-state"], route: values.route });
+        return await runLogin(await config(), { log, cwd, ...loginOptions(values) });
       case "discover":
         return await runDiscover(await config(), { log, write: values.write && resolve(cwd, values.write) });
       case "states":
@@ -170,6 +198,7 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
           return 2;
         }
         const resolved = await buildConfig(values, undefined, cwd, env);
+        for (const warning of resolved[CLI_SCOPE].warnings) log(`! config: ${warning}`);
         return await runContentDiff(resolved, { baselineUrl: args[0], candidateUrl: args[1], log });
       }
       case "all":
@@ -211,6 +240,18 @@ function printRules(log) {
   return 0;
 }
 
+/** Login-only flags: options for runLogin, never config keys. */
+function loginOptions(values) {
+  return {
+    out: values["storage-state"],
+    route: values.route,
+    untilUrl: values["until-url"],
+    untilCookie: values["until-cookie"],
+    timeoutMs: values.timeout === undefined ? undefined : Number(values.timeout),
+    scripted: Boolean(values.scripted),
+  };
+}
+
 function installOptions(values) {
   return {
     agents: list(values.agents),
@@ -228,41 +269,77 @@ const list = (value) =>
         .filter(Boolean)
     : [];
 
-/** Config file first, then CLI flags on top; relative paths resolve against cwd. */
+/**
+ * Config file first, then CLI flags on top. Relative paths from the config file
+ * resolve against the config file's directory; paths from flags against cwd.
+ *
+ * @returns {Promise<Record<string, any>>} validated config with `config[CLI_SCOPE]`
+ */
 export async function buildConfig(values, url, cwd, env = process.env) {
-  const { config } = await loadConfig({ cwd, path: values.config, env });
+  const { config, source, warnings } = await loadConfig({ cwd, path: values.config, env });
+  resolveConfigPaths(config, source ? dirname(source) : cwd);
+  const configuredRoutes = [...config.routes];
   if (url) config.baseUrl = url;
   if (values.routes) config.routes = parseRoutes(values.routes, cwd);
   if (values.engine) config.engines = values.engine === "both" ? ["chromium", "webkit"] : [values.engine];
-  if (values.out) config.outDir = values.out;
+  if (values.out) config.outDir = resolve(cwd, values.out);
   if (values.checks) config.checks = list(values.checks);
   if (values["fail-on"]) config.failOn = values["fail-on"];
   if (values.reporter) config.reporters = list(values.reporter);
-  if (values.baseline) config.baseline = values.baseline;
+  if (values.baseline) config.baseline = resolve(cwd, values.baseline);
   if (values["only-new"]) config.onlyNew = true;
   if (values.workers) config.workers = Number(values.workers);
   if (values.orientation) config.orientation = values.orientation;
   if (values["pseudo-locale"]) config.pseudoLocale = values["pseudo-locale"];
-  if (values["storage-state"]) config.auth = { ...config.auth, storageState: values["storage-state"] };
+  if (values["storage-state"]) config.auth = { ...config.auth, storageState: resolve(cwd, values["storage-state"]) };
   if (values["no-screenshots"]) config.screenshots = false;
+  if (values["screenshot-format"]) config.screenshotFormat = values["screenshot-format"];
+  if (values.summary) config.consoleOutput = "summary";
+  if (values.expand) config.layout.expand = {};
+  if (values.widths) config.layout.widthSweep = parseWidths(values.widths);
+  if (values["scroll-stops"]) config.layout.scrollStops = list(values["scroll-stops"]).map(Number);
+  if (values["extended-profiles"]) config.profileSet = "extended";
+  if (values.clock) config.clock = values.clock;
+  if (values["block-third-party"]) config.network.blockThirdParty = true;
+  if (values["page-delay"]) config.screen.pageDelayMs = Number(values["page-delay"]);
   validateConfig(config);
   if (config.onlyNew && !config.baseline) throw new ConfigError("--only-new needs --baseline <results.json>.");
-
-  config.outDir = resolve(cwd, config.outDir);
-  if (config.baseline) {
-    config.baseline = resolve(cwd, config.baseline);
-    loadBaseline(config.baseline);
-  }
-  if (config.auth?.storageState) config.auth.storageState = resolve(cwd, config.auth.storageState);
-  config.visual.baselineDir = resolve(cwd, config.visual.baselineDir);
+  if (config.baseline) loadBaseline(config.baseline);
+  config[CLI_SCOPE] = {
+    routesFromCli: Boolean(values.routes),
+    configuredRoutes,
+    checksFromCli: Boolean(values.checks),
+    warnings,
+  };
   return config;
+}
+
+/** Makes every relative path in the config absolute against `dir` (the config file's folder). */
+function resolveConfigPaths(config, dir) {
+  const at = (path) => (path && !isAbsolute(path) ? resolve(dir, path) : path);
+  config.outDir = at(config.outDir);
+  config.baseline = at(config.baseline);
+  config.auth.storageState = at(config.auth.storageState);
+  if (config.auth.login) config.auth.login.stateFile = at(config.auth.login.stateFile);
+  config.visual.baselineDir = at(config.visual.baselineDir);
+  for (const state of config.states)
+    for (const mock of state.network) if (mock.jsonFile) mock.jsonFile = at(mock.jsonFile);
+}
+
+/** "320-1600:20" → { from: 320, to: 1600, step: 20 }. */
+function parseWidths(value) {
+  const match = /^(\d+)-(\d+):(\d+)$/.exec(value.trim());
+  if (!match) throw new ConfigError(`--widths must look like 320-1600:20, got "${value}"`);
+  return { from: Number(match[1]), to: Number(match[2]), step: Number(match[3]) };
 }
 
 function parseRoutes(value, cwd) {
   const file = resolve(cwd, value);
-  if (value.endsWith(".json")) {
-    if (!existsSync(file)) throw new ConfigError(`Routes file not found: ${file}`);
+  if (!value.endsWith(".json")) return list(value);
+  if (!existsSync(file)) throw new ConfigError(`Routes file not found: ${file}`);
+  try {
     return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new ConfigError(`Routes file ${file} is not valid JSON: ${error.message}`);
   }
-  return list(value);
 }

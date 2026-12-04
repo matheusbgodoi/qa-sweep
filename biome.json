@@ -23,7 +23,7 @@
   },
   "overrides": [
     {
-      "includes": ["test/unit/config.test.js"],
+      "includes": ["test/unit/config.test.js", "test/unit/foundation-config.test.js"],
       "linter": {
         "rules": {
           "suspicious": {
