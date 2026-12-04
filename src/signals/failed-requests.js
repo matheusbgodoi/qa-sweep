@@ -28,12 +28,28 @@ export function requestTemplate(method, url, baseUrl) {
   return `${method} ${route ?? `${safeOrigin(url)}${path}`}`;
 }
 
+/** Per page: the URLs this signal reports, so the console signal does not report them again. */
+const reportedUrls = new WeakMap();
+
+/**
+ * URLs of the requests the failed-requests signal reports on `page` (empty
+ * when it is not attached, e.g. in the a11y phase).
+ *
+ * @param {object} page
+ * @returns {Set<string>}
+ */
+export function failedRequestUrls(page) {
+  return reportedUrls.get(page) ?? new Set();
+}
+
 /** @type {import("./index.js").PageSignal} */
 export const failedRequestsSignal = {
   name: "failed-requests",
   enabled: () => true,
   async attach(page, ctx) {
     const failures = new Map();
+    const urls = new Set();
+    reportedUrls.set(page, urls);
     const firstPartyOrigins = ctx.config.network?.allowOrigins ?? [];
     const watched = (request) =>
       ["fetch", "xhr"].includes(request.resourceType()) &&
@@ -41,6 +57,7 @@ export const failedRequestsSignal = {
       isFirstParty(request.url(), ctx.baseUrl, firstPartyOrigins);
     const record = (request, outcome) => {
       const target = requestTemplate(request.method(), request.url(), ctx.baseUrl);
+      urls.add(request.url());
       if (!failures.has(target)) failures.set(target, outcome);
     };
     page.on("response", (response) => {

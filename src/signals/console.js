@@ -6,12 +6,15 @@
 import { consoleFinding } from "../lib/findings/page.js";
 import { isFirstParty } from "../lib/urls.js";
 import { redactSecrets } from "../security/secrets.js";
+import { failedRequestUrls } from "./failed-requests.js";
 
 const MAX_TEXT = 200;
 /** Chromium's error for a request qa-sweep aborted itself (network.block / blockThirdParty): not the page's fault. */
 const BLOCKED_BY_QA_SWEEP = /net::ERR_BLOCKED_BY_CLIENT/;
 /** The browser's console line for a CSP violation (Chromium and WebKit wordings). */
 const CSP_VIOLATION = /(violates the following Content Security Policy|of the Content Security Policy)/i;
+/** Chromium and WebKit log one of these for every failed request. */
+const FAILED_TO_LOAD = /^Failed to load resource/;
 /** A refused embed fires no securitypolicyviolation event in the page: the console line is its only trace. */
 const FRAME_ANCESTORS = /frame-ancestors/i;
 
@@ -28,7 +31,7 @@ export function listenForPageErrors(page, onError) {
     const url = message.location()?.url ?? "";
     const text = message.text();
     // Chromium's "Failed to load resource" line does not say which resource.
-    const withUrl = /^Failed to load resource/.test(text) && url ? `${text} (${url})` : text;
+    const withUrl = FAILED_TO_LOAD.test(text) && url ? `${text} (${url})` : text;
     onError({ text: shorten(withUrl), url });
   });
   page.on("pageerror", (error) => {
@@ -81,7 +84,10 @@ export const consoleSignal = {
     return {
       async collect() {
         const { config } = ctx;
-        const { firstParty, thirdParty } = classifyConsoleErrors(entries, {
+        // A failed fetch/XHR is already page/failed-request: its console line would report it twice.
+        const reported = failedRequestUrls(page);
+        const unreported = entries.filter((entry) => !(FAILED_TO_LOAD.test(entry.text) && reported.has(entry.url)));
+        const { firstParty, thirdParty } = classifyConsoleErrors(unreported, {
           baseUrl: ctx.baseUrl,
           ignore: config.console?.ignore ?? [],
           firstPartyOrigins: [...(config.network?.allowOrigins ?? []), ...(config.security?.firstPartyOrigins ?? [])],

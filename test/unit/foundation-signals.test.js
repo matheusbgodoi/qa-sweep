@@ -134,6 +134,31 @@ describe("console signal", () => {
   });
 });
 
+describe("console + failed-requests signals", () => {
+  it("one failed fetch is one finding: its 'Failed to load resource' console line is dropped", async () => {
+    const page = fakePage();
+    const signals = await attachSignals(page, ctx(mergeConfig({ baseUrl: BASE })), {
+      only: ["console", "failed-requests"],
+    });
+    page.request(`${BASE}/missing.json`, { status: 404 });
+    page.consoleError(
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      `${BASE}/missing.json`,
+    );
+    page.consoleError(
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      `${BASE}/logo.png`,
+    );
+    const findings = await signals.collect();
+    assert.deepEqual(
+      findings.map((f) => f.rule),
+      ["page/console-error", "page/failed-request"],
+    );
+    assert.doesNotMatch(findings[0].message, /missing\.json/);
+    assert.match(findings[0].message, /logo\.png/, "an image is not a failed-request finding: its console line stays");
+  });
+});
+
 describe("failed-requests signal", () => {
   it("templates numeric and UUID segments", () => {
     assert.equal(requestTemplate("GET", `${BASE}/api/users/42/orders?x=1`, BASE), "GET /api/users/:id/orders");

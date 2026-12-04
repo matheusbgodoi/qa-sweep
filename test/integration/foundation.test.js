@@ -507,6 +507,19 @@ describe("console signal", () => {
     const failed = row.findings.find((f) => f.rule === "page/failed-request");
     assert.equal(failed?.message, "GET /api/fail → 500");
   });
+
+  it("reports a failing fetch once, in both engines: no 'Failed to load resource' console twin", async () => {
+    const config = configFor({
+      routes: ["/foundation/fetch-fail"],
+      engines: ["chromium", "webkit"],
+      profiles: { chromium: [LAPTOP], webkit: [LAPTOP] },
+    });
+    await runLayout(config, { log: silent });
+    for (const name of ["layout-chromium", "layout-webkit"]) {
+      const [row] = readJson(config, name);
+      assert.deepEqual(rulesOf(row), ["page/failed-request"], `${name}: ${JSON.stringify(row.findings)}`);
+    }
+  });
 });
 
 describe("context seeding and network blocking", () => {
