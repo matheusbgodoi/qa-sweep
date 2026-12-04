@@ -6,7 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.1.0] — unreleased
 
-### Breaking-ish changes
+1.1 is a trust release: a screen that was not the one requested is never audited as clean,
+every run says how much of its scope it covered, and dozens of false positives found by
+auditing real projects are gone. Re-create baselines after upgrading.
+
+### Changed (may need action)
 
 - **Re-create baselines**: finding fingerprints are now stable across runs (normalised
   targets), so a `--baseline` recorded with 1.0 marks every finding as new once.
@@ -23,7 +27,12 @@ All notable changes to this project are documented here. The format follows
   the config file's directory, not the current directory.
 - Exit code **3** is reserved for internal errors (a qa-sweep bug).
 - The GitHub Action installs qa-sweep in an isolated prefix: a `.mjs`/`.js` config that
-  imports `"qa-sweep"` needs it as a project devDependency.
+  imports `"qa-sweep"` needs it as a project devDependency. Its artifact is named
+  `qa-sweep-report-<job>-<matrix index>-<attempt>` (unique per matrix job and re-run; it was
+  `qa-sweep-report`), and `version` defaults to the exact release (`1.1.0`) instead of the
+  `1` range. New inputs: `node-version` and `artifact-name`.
+- `layout/tiny-text`, `layout/invisible-cover`, `layout/tap-target-advisory` and the other
+  new `info` rules never change the exit code under the default `failOn: warning`.
 
 ### Added
 
@@ -56,11 +65,34 @@ All notable changes to this project are documented here. The format follows
   (`inFlow`, `overlays`, `max`) are documented.
 - `layout/tiny-text` (info): visible text below `minTextFontPx` (12 px) on touch profiles,
   anywhere on the page (not only in the scroll-stop viewports).
+- `results.json` → `coverage` (checks and routes run of configured, engines, `partial` and its
+  reasons) and `provenance` (qa-sweep, Node, Playwright and browser versions, git revision,
+  auth modes without values, a redacted config hash); the console's last line and the HTML
+  report say "partial" with the same reasons.
+- Network-boundary states: `states[].network` mocks (canned `status`/`json`/`jsonFile`/`body`,
+  `transform: empty | one | many:N | worst`, `delayMs`, `abort`, `method`), an `offline` step,
+  `states/skeleton-mismatch`, and `@worst:<kind>` fill values. A canned answer never reaches
+  the server, and a transform fetches only the page's own GET/HEAD.
+- `redirects` entries take an absolute `url`, `method` (GET/HEAD), `preserveQuery`
+  (`redirects/query-dropped`) and `expectHttps` (`redirects/not-https`).
+- SEO across pages: `seo/hreflang`, `seo/soft-404`, `seo/sitemap-url-status`,
+  `seo/orphan-page`, `seo/missing-from-sitemap`, `seo/duplicate-url`.
+- Perf diagnostics: `perf/server-response`, `perf/js-weight`, LCP discovery and priority,
+  cache policy, stale HTML cache, compression, render blocking, unused preconnects, legacy
+  image formats, scroll and late shifts, `perf/shift-moved-control`.
+- `rules` overrides can carry a `reason` and an `until` date.
+- `--help` lists the interrupt exit codes (130 / 143) and the checks added in 1.1.
 - Docs: `references/release.md` (preview vs production, `expectRevision`, rollback
-  triggers, post-deploy smoke, moving the `v1` tag), `examples/mock-api.mjs` (synthetic
-  data only), scripted login in the README and `auth.md`, report-template sections
-  (secrets found, caveats, cleanup, security severity anchors), rules of engagement in
-  `pitfalls.md`. The README's per-check config defaults are generated from the schema.
+  triggers, post-deploy smoke, moving the `v1` tag), `references/triage.md` (NOT audited
+  rows first, collapsing repeats, tap-target noise, environment-caused findings, negative
+  control), `references/security.md` (rules of engagement, what each probe sends, secrets
+  found), `examples/mock-api.mjs` (synthetic data only), scripted login and roles in the
+  README and `auth.md`, report-template sections (secrets found, caveats, cleanup, security
+  severity anchors, PASS / PARTIAL PASS / FAIL / NOT COVERED), a Portuguese quick-start guide
+  (`docs/guia-rapido-pt-BR.md`), and README sections for noise controls, coverage and
+  provenance, network-boundary states and every action input. The README's per-check
+  config defaults and `docs/rules.md` are generated, and `npm run docs:check` fails when
+  either is stale.
 
 ### Fixed
 
@@ -117,7 +149,44 @@ All notable changes to this project are documented here. The format follows
   browser, every hop, every check including `perf`). In Chromium with `auth.headers`, the
   app's session cookies no longer follow a redirected local document to another origin, and
   the page's own headers to other origins (its `Authorization` to its API) are left alone.
-- The GitHub Action no longer interpolates inputs into shell scripts and pins its release.
+- The GitHub Action no longer interpolates inputs into shell scripts, pins the actions it
+  uses by commit and installs an exact qa-sweep version.
+- The security probes stay black-box and non-destructive: GET and HEAD only, to the app's
+  own origin, no payloads, no crafted `Host`/`X-Forwarded-*` headers; `exposedFiles` and
+  `cors` are opt-in, response bodies are matched against signatures and never stored.
+
+### Known limitations
+
+- **WebKit request interception.** With `auth.headers`, or on a local `http` server while
+  `stripUpgradeInsecureRequests` is on, a redirecting same-origin GET reaches the server
+  twice in WebKit (qa-sweep fetches it once to see where the chain ends), so one-time links
+  fail there; set `stripUpgradeInsecureRequests: false` for a local WebKit run without
+  `auth.headers`, or use Chromium for those routes. A WebKit form post is sent without
+  `auth.headers`. A WebKit `fetch`/XHR POST answered with a redirect is followed by qa-sweep:
+  the page sees the final answer under the original URL (`response.redirected` is false).
+  Chromium has none of these costs.
+- **WebKit redirected documents keep `upgrade-insecure-requests`**: WebKit replays a
+  redirect itself, so the final document of a local redirect is not intercepted again and
+  its CSP directive is not stripped.
+- A popup the page opens itself (Chromium, `auth.headers`) may load its first document
+  without the headers; it never gets them on another origin.
+- `layout/clipped-by-parent` judges the cut text, controls and pictures, not the box: a
+  transformed track of equal-width cards cut while one card is fully shown can be missed.
+- Inside an opened mobile menu, a non-semantic close control is not probed (`a11y` still
+  reports non-semantic controls on the page). `states/focus-escapes-overlay` only judges
+  layers covering at least half of the viewport, with up to five Tab presses.
+- axe does not run on the `--expand` state; use a `states` entry that opens the disclosure.
+- Several roles need one labelled run per role and `qa-sweep merge`; there is no per-role
+  report yet.
+- `perf/scroll-shift`, `perf/late-shift`, `perf/shift-moved-control` on states rows and
+  `a11y/text-resize` are Chromium-only (WebKit has no layout-shift entries or default
+  font-size setting).
+- Redaction covers recognised credentials in findings, raw values and console text, not
+  route URLs (`results.json` `row.url`) or screenshots.
+- The Claude Code plugin's copy of the repository cannot run `bin/qa-sweep.js` (no
+  `node_modules`); the skill uses `npx qa-sweep`. `defineConfig` has no TypeScript types yet.
+- Not in 1.1: consent and PII-to-analytics checks, a no-JavaScript / resilience mode, axe
+  on hover/active states, TLS checks, real-Safari and iOS Simulator automation.
 
 ## [1.0.0] — 2026-12-03
 
@@ -158,5 +227,6 @@ All notable changes to this project are documented here. The format follows
 - First release: `layout`, `states`, `redirects`, `content-diff`, `doctor`, `browsers`,
   `init`, the agent skill and its installer.
 
+[1.1.0]: https://github.com/matheusbgodoi/qa-sweep/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/matheusbgodoi/qa-sweep/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/matheusbgodoi/qa-sweep/releases/tag/v0.1.0
