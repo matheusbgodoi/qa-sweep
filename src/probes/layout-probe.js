@@ -106,8 +106,6 @@ export function measureLayout(options) {
     }
     if (!hasContent(el) || isScaledDecoration(el)) continue;
     const rect = el.getBoundingClientRect();
-    // Only what this scroll stop shows: a clip thousands of pixels away is measured at its own stop.
-    if (rect.bottom <= 0 || rect.top >= vh) continue;
     const clipRect = clipper.getBoundingClientRect();
     const visible = Math.min(rect.right, clipRect.right) - Math.max(rect.left, clipRect.left);
     // Fully hidden (a parked slide or drawer) is staging; fully visible is fine.

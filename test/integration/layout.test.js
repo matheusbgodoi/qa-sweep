@@ -104,6 +104,17 @@ describe("layout: planted defects", () => {
     }
   });
 
+  it("reports a clip on a long page even between the scroll stops", async () => {
+    const rows = await sweep(["/layout/clipped-between-stops"]);
+    // Phones only: clipped-by-parent judges content that reaches past the viewport, as on a 375 px screen.
+    const phones = rows.filter((r) => [PHONE.name, WEBKIT_PHONE].includes(r.profile));
+    assert.equal(phones.length, 2);
+    for (const row of phones) {
+      assert.deepEqual(rulesOf(row), ["layout/clipped-by-parent"], describeRow(row));
+      assert.match(row.findings[0].message, /div\.row «Total due today/);
+    }
+  });
+
   it("checks nav links in list items (WCAG 2.5.8) but not a link inside a sentence", async () => {
     const rows = await sweep(["/layout/nav-li-links"]);
     const phone = rowFor(rows, { route: "/layout/nav-li-links", profile: PHONE.name });
