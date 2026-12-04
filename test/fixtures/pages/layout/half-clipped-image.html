@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Half-clipped picture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  .row { overflow: hidden; width: 100%; }
+  .shot { display: block; width: 240px; height: 120px; margin-left: calc(100% - 100px); }
+</style></head>
+<body><main>
+  <h1>Gallery</h1>
+  <!-- A picture narrower than its window, pushed half past the edge: it could fit, so the cut is a defect. -->
+  <div class="row"><img class="shot" alt="Sales chart" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Crect width='240' height='120' fill='%2336c'/%3E%3C/svg%3E"></div>
+</main></body></html>

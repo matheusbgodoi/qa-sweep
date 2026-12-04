@@ -83,7 +83,27 @@ export function scanForSecrets(text, file) {
       });
     }
   }
+  hits.push(...namedAwsSecretHits(text, file));
   return hits.sort((a, b) => a.offset - b.offset);
+}
+
+/** A random 40-character secret mixes upper and lower case and digits; a word or a template does not. */
+const looksRandom = (value) => /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value);
+
+/** AWS secret access keys named as one (AWS_SECRET_ACCESS_KEY=…, secretAccessKey:"…"), id or not. */
+function namedAwsSecretHits(text, file) {
+  return namedAwsSecretSpans(text)
+    .map((span) => ({ ...span, value: String(text).slice(span.offset, span.offset + span.length) }))
+    .filter(({ value }) => looksRandom(value) && !PLACEHOLDER.test(value))
+    .map(({ offset, length, value }) => ({
+      provider: "AWS secret access key",
+      severity: /** @type {const} */ ("error"),
+      redacted: redact(value),
+      length,
+      file,
+      offset,
+      note: null,
+    }));
 }
 
 /**

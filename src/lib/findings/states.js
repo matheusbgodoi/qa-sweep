@@ -6,6 +6,9 @@ import { consoleFinding } from "./page.js";
 const list = (items, format) => items.map(format).join(" | ");
 const SKELETON_TOLERANCE_PX = 4;
 
+/** What a finding calls the opened layer: a full-screen layer without dialog semantics is an overlay, not a dialog. */
+export const layerNoun = (layerKind) => (layerKind === "overlay" ? "overlay" : "dialog");
+
 /**
  * @typedef {{ target: string, top: number, reachable?: boolean }} OffscreenControl
  * @typedef {{
@@ -79,12 +82,13 @@ function notTriggeredFinding(detail) {
   });
 }
 
-function measurementFindings({ measurement: m, touch }) {
+function measurementFindings({ measurement: m, touch, layerKind }) {
   if (!m) return [];
   const out = [];
+  const layer = `the ${layerNoun(layerKind)}`;
   if (m.pageHorizontalScroll) out.push(finding("states/page-horizontal-scroll", "the page gained horizontal scroll"));
   if (m.overflowsX)
-    out.push(finding("states/overflow-x", `${m.isDialog ? "the dialog" : "the content"} overflows horizontally`));
+    out.push(finding("states/overflow-x", `${m.isDialog ? layer : "the content"} overflows horizontally`));
   // "Taller than the screen" and "unreachable control" only mean something
   // inside a layer. On a regular page, the page scrolls — that is how pages work.
   if (m.isDialog) {
@@ -92,7 +96,7 @@ function measurementFindings({ measurement: m, touch }) {
       out.push(
         finding(
           "states/dialog-no-scroll",
-          `the dialog is taller than the viewport (${m.box.h}px > ${m.vh}px) and does NOT scroll`,
+          `${layer} is taller than the viewport (${m.box.h}px > ${m.vh}px) and does NOT scroll`,
           { target: "dialog" },
         ),
       );
@@ -101,7 +105,7 @@ function measurementFindings({ measurement: m, touch }) {
       out.push(
         finding(
           "states/unreachable-control",
-          `unreachable control in the dialog: ${list(unreachable, (c) => `${c.target}@${c.top}px`)}`,
+          `unreachable control in ${layer}: ${list(unreachable, (c) => `${c.target}@${c.top}px`)}`,
           { target: unreachable[0].target },
         ),
       );
@@ -156,7 +160,7 @@ function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus, fo
     out.push(
       finding(
         "states/focus-escapes-overlay",
-        `Tab moved focus out of the ${layerKind === "overlay" ? "overlay" : "dialog"} to ${focusEscape.target}, hidden under it`,
+        `Tab moved focus out of the ${layerNoun(layerKind)} to ${focusEscape.target}, hidden under it`,
         { target: focusEscape.target },
       ),
     );

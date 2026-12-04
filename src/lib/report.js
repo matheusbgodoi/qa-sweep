@@ -7,6 +7,7 @@ import { playwrightInfo } from "./browser.js";
 import { CLI_SCOPE, ConfigError } from "./config.js";
 import { printSection } from "./console-summary.js";
 import { renderHtmlReport } from "./html-report.js";
+import { throwIfInterrupted } from "./interrupt.js";
 import { applyRuleOverrides, isRunRule, reachesFailLevel, severityRank } from "./rules.js";
 import { renderSarif } from "./sarif.js";
 import { routeFromUrl, safeOrigin } from "./urls.js";
@@ -46,13 +47,15 @@ export function beginSection(run) {
 /**
  * Applies rule overrides, the baseline and waivers, stamps each row's status
  * and the section's timing, writes `<name>.md` / `<name>.json`, prints the
- * failing rows and records the section in the run.
+ * failing rows and records the section in the run. After SIGINT / SIGTERM it
+ * throws InterruptedError instead: a partial section is never reported.
  *
  * @param {Run} run
  * @param {Section} section
  * @param {(line: string) => void} log
  */
 export function recordSection(run, section, log = console.log) {
+  throwIfInterrupted();
   const { config } = run;
   const baseline = baselineFor(run);
   const today = run.today ?? todayIso();

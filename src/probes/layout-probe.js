@@ -100,12 +100,15 @@ export function measureLayout(options) {
   };
 
   const CUT_CONTENT_SELECTOR = "a[href], button, input, select, textarea, img, video, canvas, svg";
+  const PICTURE_SELECTOR = "img, video, canvas, svg";
   const MAX_TEXT_NODES = 300;
 
   /**
    * True when a line of text, a control or a picture inside el reaches past
    * the clipper's side edges: what is cut, not the box. A wide decorative
-   * panel whose copy sits inside the window loses nothing.
+   * panel whose copy sits inside the window loses nothing, and a picture at
+   * least as wide as the window (a wave or photo backdrop) is cropped on
+   * purpose: it could never fit.
    */
   const cutsContent = (el, clipRect) => {
     const past = (r) => r.width > 0 && r.height > 0 && (r.left < clipRect.left - 1 || r.right > clipRect.right + 1);
@@ -121,7 +124,11 @@ export function measureLayout(options) {
     const pieces = [el, ...el.querySelectorAll(CUT_CONTENT_SELECTOR)].filter((node) =>
       node.matches(CUT_CONTENT_SELECTOR),
     );
-    return pieces.some((node) => past(node.getBoundingClientRect()));
+    return pieces.some((node) => {
+      const rect = node.getBoundingClientRect();
+      if (node.matches(PICTURE_SELECTOR) && rect.width >= clipRect.width - 1) return false;
+      return past(rect);
+    });
   };
 
   /** The viewport clips sideways when the propagated overflow-x (html, else body) is hidden/clip. */

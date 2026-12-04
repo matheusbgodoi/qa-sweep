@@ -18,9 +18,11 @@ export const MIN_CONTROL_MOVE_PX = 8;
 export const MIN_SHIFT_SCORE = 0.01;
 /**
  * A session window worth less than this moved nothing a user notices (value-0
- * entries of an animated header, a 0.0003 font reflow). Far lower than
- * MIN_SHIFT_SCORE: the score scales with the moved area relative to the
- * viewport, so one control pushed 76 px down on a desktop scores below 0.01.
+ * entries of an animated header, a 0.0003 font reflow), unless a control in it
+ * left its own footprint (see leftItsSpot). Far lower than MIN_SHIFT_SCORE:
+ * the score scales with the moved area relative to the viewport, so one
+ * full-width control pushed 76 px down on a desktop scores below 0.01, and a
+ * 120×40 button pushed as far scores 0.0005.
  */
 export const MIN_MOVED_CONTROL_SCORE = 0.001;
 const MAX_SOURCES = 5;
@@ -60,6 +62,27 @@ export function moveOf(source) {
   return { dx, dy, distance: Math.max(Math.abs(dx), Math.abs(dy)) };
 }
 
+/**
+ * The moved node ended up entirely off the spot it occupied (it moved at
+ * least its own height, or width for a sideways move): a tap aimed anywhere
+ * at it lands elsewhere, however small its share of the viewport.
+ */
+function leftItsSpot(source) {
+  const { dx, dy, distance } = moveOf(source);
+  const size = Math.abs(dy) >= Math.abs(dx) ? source.from.height : source.from.width;
+  return distance >= Math.max(MIN_CONTROL_MOVE_PX, size);
+}
+
+/** Control moves of a window that count: any in a window worth MIN_MOVED_CONTROL_SCORE, else only far ones. */
+function countedMoves(window) {
+  if (window.value <= 0) return [];
+  const worthy = window.value >= MIN_MOVED_CONTROL_SCORE;
+  return window.shifts
+    .flatMap((shift) => shift.sources.map((source) => ({ source, time: shift.time })))
+    .filter(({ source }) => source.control && moveOf(source).distance >= MIN_CONTROL_MOVE_PX)
+    .filter(({ source }) => worthy || leftItsSpot(source));
+}
+
 /** "main > section:nth-of-type(2) moved 120px down" — no page text, only the selector path. */
 export function describeSource(source) {
   const { dx, dy } = moveOf(source);
@@ -86,10 +109,11 @@ export function windowSummary(window) {
 /**
  * One perf/shift-moved-control finding for the control that moved the most
  * (at least MIN_CONTROL_MOVE_PX) in these shifts, or none. Only shifts at or
- * after `notBefore` (first contentful paint: nothing is tappable earlier) and
- * in a session window worth MIN_MOVED_CONTROL_SCORE count: a chain of value-0
- * entries (an animated header collapsing) or a font reflow of 0.0003 moves
- * nothing a user notices.
+ * after `notBefore` (first contentful paint: nothing is tappable earlier)
+ * count, and only in a session window worth MIN_MOVED_CONTROL_SCORE or by a
+ * control that left its own footprint: a chain of value-0 entries (an animated
+ * header collapsing) or a 17 px font reflow of 0.0003 moves nothing a user
+ * notices, a small button pushed past its own height on a desktop does.
  *
  * @param {Shift[]} shifts
  * @param {string} when e.g. "during load", "after the steps"
@@ -97,10 +121,7 @@ export function windowSummary(window) {
  */
 export function movedControlFindings(shifts, when, { notBefore = 0 } = {}) {
   const moved = sessionWindows(shifts.filter((shift) => shift.time >= notBefore))
-    .filter((window) => window.value >= MIN_MOVED_CONTROL_SCORE)
-    .flatMap((window) => window.shifts)
-    .flatMap((shift) => shift.sources.map((source) => ({ source, time: shift.time })))
-    .filter(({ source }) => source.control && moveOf(source).distance >= MIN_CONTROL_MOVE_PX)
+    .flatMap(countedMoves)
     .sort((a, b) => moveOf(b.source).distance - moveOf(a.source).distance);
   if (!moved.length) return [];
   const { source, time } = moved[0];

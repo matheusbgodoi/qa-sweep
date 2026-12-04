@@ -21,6 +21,7 @@ const LAPTOP = { name: "laptop", width: 1366, height: 768, dpr: 1, touch: false 
 const silent = () => {};
 /** The fixture's synthetic values, rebuilt the same way (never written whole in the repository). */
 const FAKE_STRIPE_LIVE_KEY = ["sk_", "live_", "0123456789abcdef", "0123456789abcdef"].join("");
+const FAKE_AWS_SECRET = ["Zq8vB3nL5m", "K2pR7tX9wY", "4cH6jF1dG0", "sA3eU8iO2u"].join("");
 
 let server;
 before(async () => {
@@ -148,6 +149,7 @@ describe("security: shipped code", () => {
     const row = rowOf(readJson(config, "security"), "/security/bundle-secret");
     const secrets = row.findings.filter((f) => f.rule === "security/secret-in-bundle");
     assert.deepEqual(secrets.map((f) => f.message.split(" in ")[0]).sort(), [
+      "AWS secret access key",
       "Stripe live secret key",
       "Supabase service_role JWT",
     ]);
@@ -158,6 +160,7 @@ describe("security: shipped code", () => {
       const text = readFileSync(path, "utf8");
       assert.ok(!text.includes(FAKE_STRIPE_LIVE_KEY), `${file} leaks the key`);
       assert.ok(!text.includes(FAKE_STRIPE_LIVE_KEY.slice(8, -4)), `${file} leaks part of the key`);
+      assert.ok(!text.includes(FAKE_AWS_SECRET.slice(4, -4)), `${file} leaks the AWS secret`);
       assert.ok(!/eyJ[\w-]{10,}\.eyJ[\w-]{10,}/.test(text), `${file} leaks the JWT`);
     }
   });

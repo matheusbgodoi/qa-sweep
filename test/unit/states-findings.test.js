@@ -55,6 +55,38 @@ describe("stateFindings: layer geometry", () => {
     assert.equal(finding.severity, "warning");
   });
 
+  it("calls an overlay without dialog semantics an overlay in every layer message (D70)", () => {
+    const measurement = {
+      ...layer,
+      overflowsX: true,
+      tallerThanViewport: true,
+      scrollsItself: false,
+      box: { h: 900 },
+      offscreen: [{ target: "button «Send»", top: 761, reachable: false }],
+    };
+    const messages = stateFindings({ ...base, layerKind: "overlay", measurement, escapeCloses: false })
+      .filter((f) => f.rule !== "states/overlay-without-dialog-role") // it names the missing role="dialog" on purpose
+      .map((f) => f.message);
+    assert.ok(
+      messages.some((m) => m === "the overlay overflows horizontally"),
+      messages.join("\n"),
+    );
+    assert.ok(
+      messages.some((m) => m.startsWith("the overlay is taller than the viewport")),
+      messages.join("\n"),
+    );
+    assert.ok(
+      messages.some((m) => m.startsWith("unreachable control in the overlay:")),
+      messages.join("\n"),
+    );
+    assert.ok(!messages.some((m) => /\bdialog\b/.test(m)), messages.join("\n"));
+    const dialog = stateFindings({ ...base, layerKind: "dialog", measurement }).map((f) => f.message);
+    assert.ok(
+      dialog.some((m) => m.startsWith("unreachable control in the dialog:")),
+      dialog.join("\n"),
+    );
+  });
+
   it("reports a click that changed nothing as not audited", () => {
     const finding = only(
       { nothingChanged: true, measurement: { ...layer, isDialog: false } },

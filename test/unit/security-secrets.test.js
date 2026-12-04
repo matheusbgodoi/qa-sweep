@@ -66,6 +66,30 @@ describe("secret patterns", () => {
     assert.equal(scanForSecrets(`{id:"${keyId}",secret:"${secret}"}`, "f")[0].severity, "error");
   });
 
+  it("reports an AWS secret access key named as one, with no key id nearby, as an error", () => {
+    const secret = join("Zq8vB3nL5m", "K2pR7tX9wY", "4cH6jF1dG0", "sA3eU8iO2u");
+    for (const text of [
+      `!function(){var c={AWS_SECRET_ACCESS_KEY:"${secret}"}}();`,
+      `AWS_SECRET_ACCESS_KEY="${secret}"`,
+      `{secretAccessKey:"${secret}",region:"eu"}`,
+    ]) {
+      const hits = scanForSecrets(text, "https://app.test/assets/app2.js");
+      assert.deepEqual(
+        hits.map((h) => [h.provider, h.severity, h.offset, h.length]),
+        [["AWS secret access key", "error", text.indexOf(secret), 40]],
+        text,
+      );
+      assert.ok(!JSON.stringify(hits.map(secretFinding)).includes(secret.slice(4, -4)), "redacted in the finding");
+    }
+    for (const quiet of [
+      `checksum ${secret}`,
+      `secretAccessKey:"${"abcdefghij".repeat(4)}"`,
+      `secretAccessKey:"${join("YOUR_SECRET", "_ACCESS_KEY_", "GOES_HERE_PLEASE_X")}"`,
+      `AWS_SECRET_ACCESS_KEY="${"x".repeat(40)}"`,
+    ])
+      assert.deepEqual(scanForSecrets(quiet, "f"), [], quiet);
+  });
+
   it("ignores placeholders, the public anon JWT and bare PEM markers in crypto libraries", () => {
     const quiet = [
       join("sk_", "live_", "xxxxxxxxxxxxxxxxxxxxxxxx"),

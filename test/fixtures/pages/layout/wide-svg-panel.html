@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wide decorative SVG backdrop</title>
+<style>body{margin:0;font:16px sans-serif}
+.runway{height:350vh;position:relative}
+.stage{position:sticky;top:0;height:100vh;overflow:hidden;background:#222}
+.panel{position:absolute;top:0;left:0;height:100%;width:165%;background:#f95}
+.panel svg{display:block;width:100%;height:55%}
+.panel .copy{position:absolute;top:0;left:0;width:100vw;height:100vh;color:#111}
+.panel .copy h2{margin:30vh 10vw 0;max-width:60vw}
+</style></head><body>
+<main><h1>Intro</h1><p>Some text.</p>
+<!-- A wave drawn across a panel wider than its sticky window: the SVG is cropped on purpose, the copy sits inside the viewport. -->
+<section class="runway"><div class="stage"><div class="panel"><svg viewBox="0 0 1650 400" preserveAspectRatio="none"><path d="M0 200 C 400 0, 800 400, 1650 200 L1650 400 L0 400 Z" fill="#fc6"/></svg><div class="copy"><h2>Connect your presence. Grow your reach.</h2></div></div></div></section>
+<footer><p>End of the page.</p></footer></main></body></html>

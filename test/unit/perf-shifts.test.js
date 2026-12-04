@@ -107,6 +107,29 @@ describe("perf: controls moved without input (G98)", () => {
     );
   });
 
+  it("reports an ordinary-size control pushed past its own height on a desktop viewport (score 0.0005)", () => {
+    // 1366×768: a 120×40 button pushed 76 px down by a slot growing above it scores 0.00051.
+    const button = {
+      selector: "main > button.b",
+      from: { x: 8, y: 60, width: 120, height: 40 },
+      control: "main > button.b",
+    };
+    const pushed = [shift(1200, 0.00051, [{ ...button, to: { ...button.from, y: 136 } }])];
+    assert.deepEqual(
+      movedControlFindings(pushed, "during load", { notBefore: 400 }).map((f) => f.target),
+      ["main > button.b"],
+    );
+    assert.match(movedControlFindings(pushed, "during load")[0].message, /moved 76px at 1\.2s/);
+    const nudged = [shift(1200, 0.0003, [{ ...button, to: { ...button.from, y: 77 } }])];
+    assert.deepEqual(
+      movedControlFindings(nudged, "during load"),
+      [],
+      "a 17 px reflow stays inside the button: no mis-tap",
+    );
+    const unscored = [shift(1200, 0, [{ ...button, to: { ...button.from, y: 136 } }])];
+    assert.deepEqual(movedControlFindings(unscored, "during load"), [], "a value-0 entry moved nothing a user sees");
+  });
+
   it("ignores moves before first contentful paint: nothing could be tapped yet", () => {
     const early = [shift(80, 0.2, [source("a.cta", 0, 30, "a.cta")])];
     assert.deepEqual(movedControlFindings(early, "during load", { notBefore: 400 }), []);

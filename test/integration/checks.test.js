@@ -76,6 +76,23 @@ describe("a11y", () => {
     const [row] = readJson(config, "states-chromium");
     assert.ok(row.findings.some((f) => f.rule.startsWith("a11y/axe/") && f.message.startsWith("in the dialog")));
   });
+
+  it("names a full-screen layer without dialog semantics an overlay in its axe findings (D70)", async () => {
+    const config = configFor({
+      checks: ["states", "a11y"],
+      states: [{ name: "menu", route: "/states/overlay-axe", steps: [{ click: { text: "Menu" } }] }],
+    });
+    await runStates(config, { log: silent });
+    const [row] = readJson(config, "states-chromium");
+    assert.ok(
+      row.findings.some((f) => f.rule === "states/overlay-without-dialog-role"),
+      JSON.stringify(row.findings),
+    );
+    const axe = row.findings.filter((f) => f.rule.startsWith("a11y/axe/"));
+    assert.ok(axe.length > 0, "the unnamed image link inside the overlay is an axe finding");
+    for (const f of axe) assert.match(f.message, /^in the overlay: /);
+    assert.ok(!row.findings.some((f) => /\bthe dialog\b/.test(f.message)), JSON.stringify(row.findings));
+  });
 });
 
 describe("perf", () => {

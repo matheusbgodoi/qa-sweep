@@ -108,7 +108,8 @@ auditing real projects are gone. Re-create baselines after upgrading.
   `stripUpgradeInsecureRequests` is on (documented).
 - SIGINT / SIGTERM stop a run (exit 130 / 143). Before, Playwright closed the browser,
   qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it. The
-  interrupted run prints one line, not an "internal error … qa-sweep bug" banner.
+  interrupted run prints one line, not an "internal error … qa-sweep bug" banner; the check in
+  progress writes and prints no partial section, and no further check starts.
 - A rule that hits its per-row cap notes how many it left out on its last finding; it no longer
   adds a `… +N more` finding with target `more` that counted in totals, fingerprints and the
   by-rule summary.
@@ -119,12 +120,16 @@ auditing real projects are gone. Re-create baselines after upgrading.
 - `states/tap-target` applies the same WCAG 2.5.8 spacing and in-sentence exceptions as
   layout, and measures nothing when the steps opened no layer.
 - `perf/shift-moved-control` ignores shift windows worth almost nothing (an animated
-  header, a font reflow) and moves before first contentful paint.
+  header, a font reflow) and moves before first contentful paint, but still reports a
+  control pushed past its own height on a desktop viewport, where a 120×40 button moved
+  76 px scores only 0.0005.
+- States findings call a full-screen layer without dialog semantics an overlay everywhere
+  (axe findings inside it, overflow, height and unreachable-control messages).
 - No false positives from: scroll-driven sticky scenes, including pinned horizontal galleries
   judged from stops where the scene is not pinned (`clipped-by-parent`,
   `fixed-layers-too-tall`), wide decorative panels whose content is fully shown and carousels
   that show part of the next slide (`clipped-by-parent` judges the cut text, controls and
-  pictures, not the box), web-component apps (shadow DOM text), SPAs writing state into the
+  pictures, not the box, and a picture at least as wide as its window is a cropped backdrop), web-component apps (shadow DOM text), SPAs writing state into the
   query string, requests qa-sweep blocked itself, date/time inputs, video controls and
   closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
   under a fixed header, scaled hero images, labels split on purpose, a CSP violation
@@ -144,7 +149,8 @@ auditing real projects are gone. Re-create baselines after upgrading.
   GitHub Actions workflow commands into the CI log.
 - A credential the scanner recognises is redacted in every finding and raw value, not only
   in `security/secret-in-bundle`. An AWS secret access key printed under its name
-  (`AWS_SECRET_ACCESS_KEY=…`, `"secretAccessKey":"…"`) is redacted without a key id nearby.
+  (`AWS_SECRET_ACCESS_KEY=…`, `"secretAccessKey":"…"`) is redacted without a key id nearby,
+  and in a shipped bundle it is a `security/secret-in-bundle` error of its own.
 - `auth.headers` and credentials never follow a redirect to another origin (Node probes and
   browser, every hop, every check including `perf`). In Chromium with `auth.headers`, the
   app's session cookies no longer follow a redirected local document to another origin, and
@@ -157,10 +163,10 @@ auditing real projects are gone. Re-create baselines after upgrading.
 
 ### Known limitations
 
-- **WebKit request interception.** With `auth.headers`, or on a local `http` server while
-  `stripUpgradeInsecureRequests` is on, a redirecting same-origin GET reaches the server
-  twice in WebKit (qa-sweep fetches it once to see where the chain ends), so one-time links
-  fail there; set `stripUpgradeInsecureRequests: false` for a local WebKit run without
+- **WebKit request interception.** With `auth.headers`, every document of a same-origin
+  redirect chain, its final page included, reaches the server twice in WebKit (qa-sweep
+  fetches the whole chain once to see where it ends); on a local `http` server while
+  `stripUpgradeInsecureRequests` is on, the redirecting GET does. One-time links fail there; set `stripUpgradeInsecureRequests: false` for a local WebKit run without
   `auth.headers`, or use Chromium for those routes. A WebKit form post is sent without
   `auth.headers`. A WebKit `fetch`/XHR POST answered with a redirect is followed by qa-sweep:
   the page sees the final answer under the original URL (`response.redirected` is false).
@@ -168,6 +174,13 @@ auditing real projects are gone. Re-create baselines after upgrading.
 - **WebKit redirected documents keep `upgrade-insecure-requests`**: WebKit replays a
   redirect itself, so the final document of a local redirect is not intercepted again and
   its CSP directive is not stripped.
+- **Chromium request interception and preflighted CORS redirects.** While qa-sweep
+  intercepts requests in Chromium (`auth.headers`, or a local `http` server while
+  `stripUpgradeInsecureRequests` is on), a cross-origin request of the page that needs a
+  CORS preflight and is answered with a redirect fails (`TypeError: Failed to fetch`).
+  Chromium's interception breaks it even when qa-sweep leaves the request untouched; plain
+  CORS GETs and redirected images across origins work. Point the app at the API's final URL
+  for the QA run, or run that route without interception.
 - A popup the page opens itself (Chromium, `auth.headers`) may load its first document
   without the headers; it never gets them on another origin.
 - `layout/clipped-by-parent` judges the cut text, controls and pictures, not the box: a
@@ -176,6 +189,10 @@ auditing real projects are gone. Re-create baselines after upgrading.
   reports non-semantic controls on the page). `states/focus-escapes-overlay` only judges
   layers covering at least half of the viewport, with up to five Tab presses.
 - axe does not run on the `--expand` state; use a `states` entry that opens the disclosure.
+- axe findings are passed through as axe-core reports them. In WebKit,
+  `a11y/axe/label-content-name-mismatch` can count visually hidden copies of a link's text
+  (a hover animation that repeats "Instagram" three times) as visible text; waive it for
+  those targets.
 - Several roles need one labelled run per role and `qa-sweep merge`; there is no per-role
   report yet.
 - `perf/scroll-shift`, `perf/late-shift`, `perf/shift-moved-control` on states rows and

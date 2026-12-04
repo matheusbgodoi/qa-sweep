@@ -19,7 +19,7 @@ import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
 import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
-import { interruptExitCode } from "./lib/interrupt.js";
+import { interruptExitCode, throwIfInterrupted } from "./lib/interrupt.js";
 import { assertWritableDir } from "./lib/output-paths.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
@@ -305,6 +305,7 @@ export async function runAll(config, { log = console.log, update = false, only =
   log(`qa-sweep ${readPackageVersion()} · ${config.baseUrl} · checks: ${checks.join(", ")}`);
   await verifyRevision(run, config);
   for (const check of checks) {
+    throwIfInterrupted();
     const options = { log, run, ...(check === "visual" ? { update } : {}), ...(check === "states" ? { only } : {}) };
     await CHECK_RUNNERS[check](config, options);
   }

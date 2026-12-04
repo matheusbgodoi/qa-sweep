@@ -783,8 +783,9 @@ npx qa-sweep merge qa-results/admin qa-results/customer --out qa-results/roles
 never to third parties, and re-checked on every redirect hop (a same-origin image that
 redirects to a bucket or CDN reaches it without them). In Chromium each hop is decided as
 it happens, so nothing is requested twice. In WebKit qa-sweep has to request a redirecting
-same-origin URL itself first to see where the chain ends, so the first hop reaches the
-server twice (avoid one-time links there), and a form post is sent without `auth.headers`.
+same-origin URL itself first to see where the chain ends, so every document of the chain,
+its final page included, reaches the server twice (avoid one-time links there), and a form
+post is sent without `auth.headers`.
 A `fetch`/XHR POST is sent once: when it is redirected, qa-sweep follows the chain the way
 the browser would (a 303 becomes a GET, a 307/308 resends the body) and hands the final
 answer to the page. Cookies are never copied into a request: the browser attaches them, per
@@ -879,7 +880,9 @@ server not answering, browser missing, session file missing, the app's styles di
 audited). A `2` never means "your app is broken"; it means "nothing (or too little) was
 audited". `3` — internal error: a qa-sweep bug; rerun with `QA_SWEEP_DEBUG=1` and report it.
 `130` / `143` — the run was interrupted (Ctrl-C / SIGINT, or SIGTERM from `timeout`, CI or an
-agent cancel): the browsers are closed, nothing is relaunched and no report is written.
+agent cancel): the browsers are closed, nothing is relaunched and no report is written; the
+check in progress writes nothing, and only the per-check files of checks that finished before
+the signal remain in `outDir`.
 
 ## Severities, rules and baselines
 
@@ -1129,9 +1132,10 @@ Also exported: every `run*` command, `mergeConfig`, `validateConfig`, `defineCon
 - **`security` is hygiene, not a pentest.** It cannot find injection, authorization or logic flaws.
 - It audits what it is pointed at: routes, states and profiles you configure. `discover`
   helps find routes; states need you to describe the interactions.
-- **WebKit pays for request interception.** With `auth.headers`, or on a local `http`
-  server while `stripUpgradeInsecureRequests` is on, a redirecting same-origin GET reaches
-  the server twice in WebKit (one-time links fail there), and a WebKit form post is sent
+- **WebKit pays for request interception.** With `auth.headers` every document of a
+  same-origin redirect chain, its final page included, reaches the server twice in WebKit;
+  on a local `http` server while `stripUpgradeInsecureRequests` is on, the redirecting GET
+  does (one-time links fail there), and a WebKit form post is sent
   without `auth.headers`. Chromium has neither cost. Details and the remaining known
   limitations: [CHANGELOG.md](CHANGELOG.md#known-limitations).
 

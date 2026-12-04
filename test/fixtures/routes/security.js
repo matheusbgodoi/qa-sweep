@@ -6,7 +6,8 @@
  * - /security/csp-violation   enforced CSP blocks an alt-origin image; Report-Only CSP reports a fetch
  * - /security/third-party-embed  an alt-origin widget whose own CSP blocks and reports inside the widget
  * - /security/static-nonce    the same CSP nonce in every response; /security/fresh-nonce a new one each time
- * - /security/bundle-secret   a first-party bundle with a fake Stripe live key and an inline service_role JWT
+ * - /security/bundle-secret   a first-party bundle with a fake Stripe live key, a named fake AWS secret
+ *                             access key (no key id) and an inline service_role JWT
  * - /security/debug-api       a page whose API call answers a Django DEBUG = True 500 page
  * - /security/cookies         server-set cookies (a flagged session cookie, an exempt CSRF cookie) + a JS-set one
  * - /security/maps            a script with a public source map and a dynamic chunk mapped by header
@@ -26,6 +27,7 @@ import { randomUUID } from "node:crypto";
 export const securityRequests = [];
 
 const FAKE_STRIPE_LIVE_KEY = ["sk_", "live_", "0123456789abcdef", "0123456789abcdef"].join("");
+const FAKE_AWS_SECRET = ["Zq8vB3nL5m", "K2pR7tX9wY", "4cH6jF1dG0", "sA3eU8iO2u"].join("");
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const FAKE_SERVICE_ROLE_JWT = [
   b64url({ alg: "HS256", typ: "JWT" }),
@@ -141,7 +143,10 @@ const HANDLERS = {
       ),
     ),
   "/security/bundle.js": (_req, res) =>
-    js(res, `!function(){var e={stripe:"${FAKE_STRIPE_LIVE_KEY}"};window.__cfg=e}();`),
+    js(
+      res,
+      `!function(){var e={stripe:"${FAKE_STRIPE_LIVE_KEY}",AWS_SECRET_ACCESS_KEY:"${FAKE_AWS_SECRET}"};window.__cfg=e}();`,
+    ),
 
   "/security/debug-api": (_req, res) =>
     send(res, 200, page("Orders", '<script>fetch("/security/api/orders").catch(() => {})</script>')),

@@ -4,7 +4,8 @@
  * browsers do not die under a run that keeps going: qa-sweep marks the run
  * interrupted (no browser is relaunched after that), closes every browser it
  * launched and exits 128 + the signal number. No report is written for an
- * interrupted run: whatever is in outDir is from an earlier run or incomplete.
+ * interrupted run, and the check in progress records nothing: only the
+ * per-check files of checks that finished before the signal remain in outDir.
  */
 
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 };
@@ -23,6 +24,15 @@ export class InterruptedError extends Error {
 
 /** True once SIGINT or SIGTERM arrived. */
 export const isInterrupted = () => interruptedBy !== null;
+
+/**
+ * Throws InterruptedError once SIGINT or SIGTERM arrived: a check that
+ * finished after the signal (its rows full of InterruptedError) records,
+ * writes and prints nothing, and no further check starts.
+ */
+export function throwIfInterrupted() {
+  if (interruptedBy) throw new InterruptedError("the run was interrupted");
+}
 
 /** 128 + the signal number once SIGINT or SIGTERM arrived (130 / 143), else null. */
 export const interruptExitCode = () => (interruptedBy ? SIGNAL_EXIT_CODES[interruptedBy] : null);

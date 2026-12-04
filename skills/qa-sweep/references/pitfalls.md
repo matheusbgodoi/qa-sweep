@@ -108,8 +108,9 @@ Set `classicScrollbars: false` to measure the macOS experience.
 **WebKit and redirects.** WebKit cannot be handed a redirect response from an
 interception. Where qa-sweep intercepts requests in WebKit (`auth.headers`, and local
 `http` documents while `stripUpgradeInsecureRequests` is on), it fetches a redirecting GET
-itself to see where the chain ends, then lets the browser request it again: **the first hop
-reaches the server twice**, so one-time links (magic links, `?token=` callbacks) fail there.
+itself to see where the chain ends, then lets the browser request it again: **the redirecting GET
+reaches the server twice**, and with `auth.headers` every document of the chain, its final
+page included, does, so one-time links (magic links, `?token=` callbacks) fail there.
 Use Chromium for those routes, or set `stripUpgradeInsecureRequests: false` for a local
 WebKit run without `auth.headers`. The headers ride along only when the whole chain stays on
 the app's origin. A WebKit form post goes without `auth.headers`; a `fetch`/XHR POST is sent

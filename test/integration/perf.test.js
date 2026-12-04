@@ -71,6 +71,14 @@ describe("perf: metrics", () => {
     assert.ok(rows[0].raw.clsSources.length >= 1);
   });
 
+  it("flags a 120×40 button pushed 76 px down on a 1366×768 desktop, a tiny score there", async () => {
+    const rows = await perfRows({ routes: ["/perf/moved-button"], perf: { runs: 1 } });
+    const [moved] = byRule(rows, "perf/shift-moved-control");
+    assert.equal(moved?.target, "main > button.buy");
+    assert.match(moved.message, /moved 76px at \d+\.\ds during load/);
+    assert.deepEqual(byRule(rows, "perf/cls"), [], "far below the CLS budget");
+  });
+
   it("reports a slow server response on an unthrottled profile, as info on a local server (G53)", async () => {
     const rows = await perfRows({ routes: ["/perf/slow-server"], perf: { runs: 1 } });
     const [slow] = byRule(rows, "perf/server-response");

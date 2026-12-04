@@ -87,7 +87,7 @@ describe("layout: false positives stay clean in Chromium and WebKit", () => {
   });
 
   it("does not report a pinned horizontal gallery, a wide decorative panel or a peek carousel as clipped (D74)", async () => {
-    const routes = ["/layout/hscroll-gallery", "/layout/wide-panel", "/layout/peek-carousel"];
+    const routes = ["/layout/hscroll-gallery", "/layout/wide-panel", "/layout/wide-svg-panel", "/layout/peek-carousel"];
     const rows = await sweep(routes, { engines: ["chromium", "webkit"] });
     assert.equal(rows.length, routes.length * 4);
     for (const row of rows) assert.deepEqual(findingsOf(row, "layout/clipped-by-parent"), [], describeRow(row));
@@ -138,6 +138,14 @@ describe("layout: planted defects", () => {
     for (const row of rows) {
       assert.deepEqual(rulesOf(row), ["layout/clipped-by-parent"], describeRow(row));
       assert.match(row.findings[0].message, /half-clipped: div\.card .*inside div\.row/);
+    }
+  });
+
+  it("reports a picture that could fit its window but is half-cut by the edge", async () => {
+    const rows = await sweep(["/layout/half-clipped-image"]);
+    for (const row of rows) {
+      assert.deepEqual(rulesOf(row), ["layout/clipped-by-parent"], describeRow(row));
+      assert.match(row.findings[0].message, /half-clipped: img\.shot −\d+px \(inside div\.row\)/);
     }
   });
 

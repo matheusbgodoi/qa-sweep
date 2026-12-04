@@ -12,7 +12,7 @@ import {
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { ConfigError } from "../lib/config.js";
-import { failureMessage, notAuditedFinding, stateFindings } from "../lib/findings.js";
+import { failureMessage, layerNoun, notAuditedFinding, stateFindings } from "../lib/findings.js";
 import { applyNetworkMocks, loadNetworkMocks } from "../lib/network-mocks.js";
 import { preflightStyles } from "../lib/preflight.js";
 import { STATE_PROFILES, viewportContextOptions, withOrientation } from "../lib/profiles.js";
@@ -264,7 +264,7 @@ async function auditOpenedState(
   }
   result.skeleton ??= await measureSkeleton(page, network, layer, config);
   result.measurement = await page.evaluate(measureLayer, { layer, ...probeOptions });
-  if (scenario.a11y !== false && config.checks.includes("a11y")) result.axe = await axeInLayer(page, layer, config);
+  if (scenario.a11y !== false && config.checks.includes("a11y")) result.axe = await axeInLayer(page, opened, config);
   if (layer && keyboardMode && result.measurement.hasTextField) {
     await endShiftRecording(page);
     Object.assign(result, await keyboardPass(page, layer, scenario, keyboardMode, probeOptions));
@@ -306,11 +306,11 @@ async function focusAfterOpen(page, opened, trigger, scenario) {
   return { lost: Boolean(trigger?.heldFocus && state.sameDocument && state.onBody), trigger: trigger?.label };
 }
 
-async function axeInLayer(page, layer, config) {
+async function axeInLayer(page, { layer, kind }, config) {
   if (layer) await layer.evaluate((el, name) => el.setAttribute(name, ""), LAYER_ATTRIBUTE);
   const include = layer ? `[${LAYER_ATTRIBUTE}]` : undefined;
   try {
-    return await runAxe(page, config.a11y, { include, label: include ? "in the dialog" : "" });
+    return await runAxe(page, config.a11y, { include, label: include ? `in the ${layerNoun(kind)}` : "" });
   } catch (error) {
     return [finding("a11y/axe-failed", String(error).split("\n")[0].slice(0, 200))];
   } finally {
