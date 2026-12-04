@@ -1,6 +1,6 @@
 # Worst-case data: what real values do to a screen
 
-A screen designed against "Jane Doe, jane@acme.com, 12 items" breaks the day a
+A screen designed against "Jane Doe, jane@example.com, 12 items" breaks the day a
 real customer signs up. Demo data hides the problems that real data exposes:
 overflowing rows, squeezed avatars and menu buttons pushed off-screen.
 
