@@ -142,15 +142,28 @@ default severity you can change.
 ### `layout` — responsive layout
 
 Every route × every device profile × every engine. The page is loaded, scrolled in
-viewport-sized steps (so lazy sections and scroll reveals actually mount), measured, then
-scrolled to the end and measured again.
+viewport-sized steps (so lazy sections and scroll reveals actually mount), then measured at
+every `layout.scrollStops` stop (default top, middle and end; `--scroll-stops 0,0.25,0.5,0.75,1`)
+after animations and transitions settle. A finding first seen below the top says where
+(`@ 50%`). `--expand` also opens closed `<details>` (and, with `layout.expand.overlays`,
+`[aria-expanded="false"]` controls) and audits that state in an extra `[expanded]` row;
+`--widths 320-1600:20` sweeps every width and reports the ranges where each finding appears.
 
 | Rule | What it means |
 |---|---|
 | `layout/horizontal-scroll` | The document is wider than the viewport: the page wobbles sideways on a phone. |
 | `layout/overflow` | An element extends past the viewport edge. Only the **outermost** culprit is listed. |
 | `layout/clipped-by-parent` | Content half-cut by an `overflow: hidden/clip` parent that does not scroll. Fully hidden items (parked slides) and scrollable carousels are ignored. |
-| `layout/tap-target` | A control smaller than `minTapTarget` (44 px) on a **touch** profile. Links inside prose are ignored; a checkbox inside a big label gets the label's area. |
+| `layout/content-cut-off` | On a desktop, visible content wider than the viewport is cut off by `overflow-x: hidden` on html/body (instead of `horizontal-scroll`, which it cannot do there). |
+| `layout/tap-target` | A control under 24 px (`minTapTargetAA`, WCAG 2.5.8) on a **touch** profile that is also too close to another target for the spacing exception. Links in running text are ignored; a checkbox inside a big label gets the label's area. |
+| `layout/tap-target-advisory` | *(info)* Passes WCAG 2.5.8 but is under `minTapTarget` (44 px, Apple HIG / WCAG 2.5.5 AAA). |
+| `layout/obscured-control` | A hit-test at the centre of a control lands on a banner, floating button or badge that scrolling cannot move away. |
+| `layout/overlapping-targets` | On touch profiles, tapping the centre of one control hits another. |
+| `layout/fixed-bar-detached` / `layout/fixed-layers-too-tall` | A bottom sticky bar that comes loose between scroll stops; fixed layers eating more than 35 % of a phone screen (or one layer over 25 %: pre-dismiss consent banners). |
+| `layout/split-number` / `layout/truncated-value` | An amount, number or date split over two lines, or cut by an ellipsis. |
+| `layout/squeezed` / `layout/label-wraps` | A column narrower than its words (one letter per line), a squeezed checkbox; *(info)* a short label that wraps. |
+| `layout/distorted-image` / `layout/broken-image` | A stretched image (`object-fit: fill`, ratio off by > 5 %); a visible image that failed to load. |
+| `layout/not-expanded` | With `--expand`, a disclosure that did not open: what it hides was **not** audited. |
 | `layout/ios-input-zoom` | A text field with a font under 16 px on touch profiles: iOS Safari zooms in on focus and stays zoomed. |
 | `layout/covered-by-fixed-bar` | A control still under a fixed/sticky bottom bar **with the page scrolled to the end** — no gesture can reach it. |
 | `layout/clipped-text` | Text cut by `overflow: hidden` without an ellipsis, so the reader cannot tell it is truncated. |
@@ -430,10 +443,11 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `screenshots` | `true` | Take screenshots during the layout sweep. |
 | `screenshotsPerRoute` | `3` | Scroll steps captured per route × profile. |
 | `maxScrollSteps` | `10` | Viewport-height steps scrolled to wake lazy content. |
-| `minTapTarget` | `44` | Minimum tap target in CSS px on touch profiles. |
+| `minTapTarget` | `44` | Advisory tap target in CSS px on touch profiles (reported as info). |
+| `minTapTargetAA` | `24` | WCAG 2.5.8 minimum in CSS px on touch profiles (warning, with the spacing exception). |
 | `minInputFontPx` | `16` | Below this, iOS zooms into a focused field. |
 | `ignoreSelectors` | `.sr-only`, `[data-sr-only]`, `.visually-hidden` | Never measured. |
-| `proseSelectors` | `p`, `li`, `blockquote`, `td` | Links inside these are words, not tap targets. |
+| `proseSelectors` | `p`, `li`, `blockquote`, `td` | Containers whose text decides whether an inline link is in running text (a word, not a tap target): the container must hold ≥ 2.5× the link's text, so a lone `li > a` in a nav is still checked. |
 | `localStorage` | `{}` | Keys set before every page load (dismiss cookie banners, onboarding). |
 | `stripUpgradeInsecureRequests` | `true` | Remove only that CSP directive from documents so WebKit can load `http://localhost` assets. |
 | `navigationTimeoutMs` | `45000` | Page load timeout. |

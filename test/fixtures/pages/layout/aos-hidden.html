@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fade-in reveal waiting off-screen</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  body { overflow-x: hidden; }
+  .fade-left { opacity: 0; transform: translateX(160px); height: 120px; background: #def; }
+</style></head>
+<body><main>
+  <h1>Landing</h1>
+  <div class="fade-left">Revealed by a scroll animation library</div>
+</main></body></html>

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen-reader-only variants</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .screen-reader-text { border: 0; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; word-wrap: normal !important; }
+  .passive-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tab-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+</style></head>
+<body><main>
+  <a class="screen-reader-text" href="#content">Skip to content of the whole website</a>
+  <span class="screen-reader-text">Search the whole website</span>
+  <button type="button">Close<span style="position:absolute;border:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;word-wrap:normal">Close dialog and discard</span></button>
+  <div class="passive-status"><p style="width:764px;white-space:nowrap;overflow:hidden">Saved a moment ago — every change is stored automatically</p></div>
+  <h3 class="tab-title" style="width:1px">Automation of direct messages</h3>
+  <h1 id="content">Content</h1>
+</main></body></html>

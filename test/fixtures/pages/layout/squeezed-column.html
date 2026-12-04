@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squeezed text column</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .card { display: flex; width: 300px; gap: 8px; }
+  .card .media { flex: 0 0 280px; height: 60px; background: #ddd; }
+  .card .body { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .check { width: 7px; height: 7px; }
+</style></head>
+<body><main>
+  <div class="card"><div class="media"></div><div class="body">Automation</div></div>
+  <label><input class="check" type="checkbox"> Remember me on this device</label>
+</main></body></html>

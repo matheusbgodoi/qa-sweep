@@ -32,12 +32,25 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | Rule | Default | What it means |
 |---|---|---|
 | `layout/horizontal-scroll` | error | The document is wider than the viewport, so the page scrolls sideways. |
+| `layout/content-cut-off` | warning | Visible content is wider than the viewport, and overflow-x hidden on html/body cuts it off on a desktop (it cannot scroll to it). |
 | `layout/overflow` | error | An element extends past the viewport edge (only the outermost culprit is reported). |
-| `layout/clipped-by-parent` | warning | Content is half-cut by a parent with overflow hidden/clip that does not scroll. |
-| `layout/tap-target` | warning | A control on a touch profile is smaller than the minimum tap target (default 44 px). |
+| `layout/clipped-by-parent` | warning | Content is half-cut by a parent with overflow hidden/clip that does not scroll (marquees and animated tracks excluded). |
+| `layout/tap-target` | warning | A control on a touch profile is smaller than 24 px (WCAG 2.5.8, `minTapTargetAA`) and too close to another target for the spacing exception. |
+| `layout/tap-target-advisory` | info | A control on a touch profile passes WCAG 2.5.8 but is smaller than the advisory size (`minTapTarget`, 44 px: Apple HIG / WCAG 2.5.5 AAA). |
 | `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
 | `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
+| `layout/obscured-control` | error | A hit-test at the centre of a control lands on a fixed, sticky or positioned layer (banner, floating button, badge) that scrolling cannot move away. |
+| `layout/overlapping-targets` | warning | On a touch profile, tapping the centre of one control hits a different control (overlapping tap targets). |
+| `layout/fixed-bar-detached` | warning | A bottom sticky bar that stuck to its edge at one scroll position drifts away from it at another, or a fixed bar changes its gap to the edge. |
+| `layout/fixed-layers-too-tall` | warning | On a touch profile, fixed/sticky layers cover more than `layout.fixedLayerMaxRatio` of the viewport, or one layer covers more than 25 % of it. |
 | `layout/clipped-text` | warning | Text is cut by overflow hidden without an ellipsis, so the reader cannot tell it is truncated. |
+| `layout/truncated-value` | warning | An amount, number or date is truncated with an ellipsis or line clamp: the reader cannot see the value. |
+| `layout/split-number` | error | An amount, number or date is rendered across two lines (digits broken, or the currency parted from its amount outside running text). |
+| `layout/squeezed` | warning | A text box is narrower than its words (a word broken across lines, or about one character per line), or a checkbox/radio/switch is squeezed. |
+| `layout/label-wraps` | info | A short label (≤ 24 characters and ≤ 3 words) on a button, link, label, tab or header cell wraps onto more than one line. |
+| `layout/distorted-image` | warning | An image or video with object-fit fill is rendered with an aspect ratio more than 5 % off its natural one (stretched). |
+| `layout/broken-image` | warning | A visible image failed to load or decode, so the user sees the broken-image icon or the alt text. |
+| `layout/not-expanded` | warning | With `layout.expand`, a disclosure control did not open: what it hides was NOT audited. |
 
 ## states
 

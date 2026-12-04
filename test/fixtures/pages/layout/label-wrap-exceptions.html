@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wrapping that is fine</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .col { width: 150px; }
+  .segments { display: flex; width: 140px; }
+  .segments button { flex: 1; min-width: 0; padding: 0 4px; }
+  .wrap-row { display: flex; flex-wrap: wrap; width: 90px; }
+  .step { display: block; width: 200px; }
+  .step span { display: block; }
+</style></head>
+<body><main>
+  <p class="col">You can <a href="#switch">switch accounts</a> at any moment from the menu at the top of the page.</p>
+  <div class="segments" role="radiogroup" aria-label="Mode"><button type="button" role="radio" aria-checked="true">Comments and DMs</button><button type="button" role="radio" aria-checked="false">Only DMs</button></div>
+  <div class="wrap-row"><a href="#device">Unknown device</a><span>this one</span></div>
+  <button class="step" type="button"><span>The answer</span><span>optional</span></button>
+</main></body></html>

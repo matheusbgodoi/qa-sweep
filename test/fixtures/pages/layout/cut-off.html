@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Content cut off by overflow-x hidden</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  body { overflow-x: hidden; }
+  .wide { width: 2200px; height: 80px; background: #fed; }
+</style></head>
+<body><main>
+  <h1>Pricing</h1>
+  <div class="wide">A pricing table far wider than any screen</div>
+</main></body></html>

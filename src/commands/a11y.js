@@ -18,9 +18,8 @@ import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 import { openScreen } from "../lib/screen.js";
 import { clippedTextBoxes, inspectFocus, runningMotion, TEXT_SPACING_CSS } from "../probes/a11y-probes.js";
-import { measureLayout } from "../probes/layout-probe.js";
 import { attachSignals } from "../signals/index.js";
-import { scrollThrough } from "./layout.js";
+import { measureLayoutHere, scrollThrough } from "./layout.js";
 
 /** 1280 px at 400 % zoom = 320 CSS px (WCAG 1.4.10). */
 const REFLOW_VIEWPORT = { width: 320, height: 640 };
@@ -116,14 +115,8 @@ async function auditRoute({ browser, engine, route, profile, first, devices, con
 
 /** WCAG 1.4.12: clipping or overflow that appears only with increased text spacing. */
 async function checkTextSpacing(page, config) {
-  const probe = {
-    ignoreSelectors: config.ignoreSelectors,
-    proseSelectors: config.proseSelectors,
-    minTapTarget: config.minTapTarget,
-    minInputFontPx: config.minInputFontPx,
-  };
   const measure = async () => {
-    const layout = await page.evaluate(measureLayout, probe);
+    const layout = await measureLayoutHere(page, config);
     const clipped = await page.evaluate(clippedTextBoxes, { ignoreSelectors: config.ignoreSelectors });
     return [
       ...clipped.map((c) => ({ target: c.target, what: `text is cut ${c.axis}` })),

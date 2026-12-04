@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Header that shrinks while scrolled</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  header { position: sticky; top: 0; height: 56px; display: flex; align-items: center; background: #fff; }
+  .brand { display: inline-flex; align-items: center; height: 44px; width: 120px; overflow: hidden; white-space: nowrap; transition: width 1200ms ease-in, opacity 60ms linear; }
+  /* Collapses fast while scrolled, grows back slowly (ease-in: still narrow for most of it). */
+  .scrolled .brand { width: 0; opacity: 0; transition: width 150ms linear, opacity 60ms linear; }
+  .spacer { height: 2400px; }
+</style></head>
+<body>
+  <header><a class="brand" href="#home">Brand name</a></header>
+  <main><div class="spacer">Long content</div></main>
+  <script>
+    addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 40), { passive: true });
+  </script>
+</body></html>
