@@ -15,14 +15,15 @@ const escapeHtml = (text) =>
  * help, and screenshot thumbnails linked relative to the report.
  *
  * @param {import("./report.js").Run} run
- * @param {{ relativize: (path: string) => string }} options
+ * @param {{ relativize: (path: string) => string, coverage?: ReturnType<typeof import("./report.js").coverageOf>,
+ *   provenance?: ReturnType<typeof import("./report.js").provenanceOf> }} options
  */
-export function renderHtmlReport(run, { relativize }) {
+export function renderHtmlReport(run, { relativize, coverage, provenance }) {
   const allRows = run.sections.flatMap((s) => s.rows);
   const totals = countFindings(allRows);
   const commands = [...new Set(run.sections.map((s) => s.command))];
   const sections = run.sections.map((section) => renderSection(section, relativize)).join("\n");
-  const verdict = totals.failingRows === 0 ? "clean" : totals.error > 0 ? "errors" : "warnings";
+  const verdict = verdictOf(totals);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -43,7 +44,9 @@ h1 { margin:0 0 4px; font-size:22px; }
 .totals { display:flex; gap:12px; flex-wrap:wrap; margin-top:16px; }
 .pill { padding:6px 12px; border-radius:999px; border:1px solid var(--line); font-weight:600; font-variant-numeric:tabular-nums; }
 .pill.error { color:var(--error); } .pill.warning { color:var(--warning); } .pill.info { color:var(--info); } .pill.ok { color:var(--ok); }
-.verdict-clean { color:var(--ok); } .verdict-errors { color:var(--error); } .verdict-warnings { color:var(--warning); }
+.verdict-clean { color:var(--ok); } .verdict-errors, .verdict-not-audited { color:var(--error); } .verdict-warnings { color:var(--warning); }
+details.meta-block { margin-top:12px; font-size:13px; } details.meta-block table { border-collapse:collapse; margin-top:6px; }
+details.meta-block td, details.meta-block th { text-align:left; padding:2px 12px 2px 0; vertical-align:top; }
 .filters { position:sticky; top:0; z-index:1; display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding:12px 32px;
   background:var(--bg); border-bottom:1px solid var(--line); }
 .filters label { display:inline-flex; gap:6px; align-items:center; cursor:pointer; }
@@ -72,14 +75,17 @@ footer { padding:16px 32px; color:var(--muted); font-size:13px; border-top:1px s
 </head>
 <body>
 <header>
-  <h1>qa-sweep report <span class="verdict-${verdict}">· ${verdict === "clean" ? "clean" : `${totals.failingRows} of ${totals.rows} checks need attention`}</span></h1>
+  <h1>qa-sweep report <span class="verdict-${verdict}">· ${verdictText(verdict, totals)}</span></h1>
   <div class="meta">${escapeHtml(run.config.baseUrl)} · qa-sweep ${escapeHtml(run.version)} · ${escapeHtml(run.startedAt.toISOString())} · fail on: ${escapeHtml(run.config.failOn)}</div>
   <div class="totals">
     <span class="pill error">${totals.error} error(s)</span>
     <span class="pill warning">${totals.warning} warning(s)</span>
     <span class="pill info">${totals.info} info</span>
     <span class="pill ok">${totals.rows - totals.failingRows} clean of ${totals.rows}</span>
+    ${totals.notAudited + totals.failed ? `<span class="pill error">${totals.notAudited + totals.failed} NOT audited</span>` : ""}
   </div>
+${coverage ? renderCoverage(coverage) : ""}
+${provenance ? renderProvenance(provenance) : ""}
 </header>
 <div class="filters" role="search">
   <label><input type="checkbox" data-sev="error" checked> errors</label>
@@ -132,6 +138,48 @@ ${sections || "<p>No checks ran.</p>"}
 </body>
 </html>
 `;
+}
+
+/** A run with screens that were not audited is never "clean". */
+function verdictOf(totals) {
+  if (totals.notAudited + totals.failed > 0) return "not-audited";
+  if (totals.failingRows === 0) return "clean";
+  return totals.error > 0 ? "errors" : "warnings";
+}
+
+function verdictText(verdict, totals) {
+  if (verdict === "clean") return "clean";
+  if (verdict === "not-audited") return `${totals.notAudited + totals.failed} screen(s) NOT audited`;
+  return `${totals.failingRows} of ${totals.rows} checks need attention`;
+}
+
+function renderCoverage(coverage) {
+  const rows = [
+    ["Checks run", `${coverage.checksRun.join(", ")} (configured: ${coverage.checksConfigured.join(", ")})`],
+    ["Engines", coverage.engines.join(", ")],
+    ["Routes", `${coverage.routesRun} of ${coverage.routesConfigured} configured`],
+    ["Partial", coverage.partial ? `yes — ${coverage.reasons.join("; ")}` : "no"],
+  ];
+  return `  <details class="meta-block coverage"${coverage.partial ? " open" : ""}><summary>Coverage${coverage.partial ? " · partial" : ""}</summary>
+    <table>${rows.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join("")}</table></details>`;
+}
+
+function renderProvenance(provenance) {
+  const browsers = Object.entries(provenance.browsers)
+    .map(([engine, version]) => `${engine} ${version}`)
+    .join(", ");
+  const rows = [
+    ["qa-sweep", provenance.qaSweep],
+    ["Node", `${provenance.node} (${provenance.platform}/${provenance.arch})`],
+    ["Playwright", provenance.playwright ?? "unknown"],
+    ["Browsers", browsers || "none launched"],
+    ["Git", provenance.git ? `${provenance.git.sha}${provenance.git.dirty ? " (dirty)" : ""}` : "not a git checkout"],
+    ["Config hash", provenance.configHash],
+    ["Auth", provenance.authModes.join(", ") || "none"],
+    ["Profiles", provenance.profileSet],
+  ];
+  return `  <details class="meta-block provenance"><summary>Provenance</summary>
+    <table>${rows.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join("")}</table></details>`;
 }
 
 function renderSection(section, relativize) {

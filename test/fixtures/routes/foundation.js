@@ -69,6 +69,10 @@ export default async function foundationRoutes(req, res, url, ctx) {
     );
     return true;
   }
+  if (path === "/foundation/fetch-fail") {
+    html(res, 200, page("Fetch fails", '<h1>Orders</h1><p>Loading orders.</p><script>fetch("/api/fail")</script>'));
+    return true;
+  }
   if (path === "/api/fail") {
     res.writeHead(500, { "content-type": "application/json" });
     res.end('{"error":"boom"}');

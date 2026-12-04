@@ -1,6 +1,7 @@
 import { assertServerReachable, createResilientBrowser, joinUrl, safeOrigin } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { loadDocument } from "../lib/document.js";
+import { devBuildRow, failedFinding, notAuditedFinding } from "../lib/findings.js";
 import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
@@ -22,28 +23,35 @@ export function runSecurity(config, { fetchImpl = fetch, ...io } = {}) {
     const appFetch = createAppFetch(config, { fetchImpl });
     const routes = config.security.routes ?? config.routes;
     log(`→ security · ${routes.length} route(s)`);
-    const browser = await createResilientBrowser("chromium");
+    const browser = await createResilientBrowser("chromium", { run });
     const rows = [];
     const checkedMaps = new Set();
+    let devEvidence = null;
     try {
       for (const route of routes) {
         const url = joinUrl(config.baseUrl, route);
         let findings;
         try {
           const doc = await loadDocument(browser, url, config, () => null);
+          devEvidence ??= doc.devBuild.evidence;
+          if (!doc.screen.audited) {
+            rows.push({ heading: route, route, url, findings: [notAuditedFinding(doc.screen)] });
+            continue;
+          }
           findings = [
             ...headerFindings(doc.headers, doc.finalUrl.startsWith("https:")),
             ...cookieFindings(doc.cookies, doc.finalUrl.startsWith("https:")),
             ...(await sourceMapFindings(doc.scripts, config, appFetch, checkedMaps)),
           ];
         } catch (error) {
-          findings = [finding("run/failed", String(error).split("\n")[0].slice(0, 200))];
+          findings = [failedFinding(error)];
         }
         rows.push({ heading: route, route, url, findings });
       }
     } finally {
       await browser.close();
     }
+    if (devEvidence) rows.push(devBuildRow(devEvidence));
     recordSection(run, { command: "security", name: "security", title: "Security headers and cookies", rows }, log);
   });
 }

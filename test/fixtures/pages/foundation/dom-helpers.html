@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOM helpers</title>
+<style>
+  /* WordPress */
+  .screen-reader-text { border: 0; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%); height: 1px; margin: -1px;
+    overflow: hidden; padding: 0; position: absolute !important; width: 1px; word-wrap: normal !important; }
+  .inset-heading { clip-path: inset(50%); overflow: hidden; font-size: 24px; }
+  .faded { opacity: 0; }
+  .card { padding: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <a id="wp" class="screen-reader-text" href="#content">Skip to content</a>
+  <!-- Radix VisuallyHidden: inline styles only -->
+  <span id="radix" style="position:absolute;border:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0, 0, 0, 0);white-space:nowrap;word-wrap:normal">Close dialog</span>
+  <h2 id="inset" class="inset-heading">Hidden heading</h2>
+  <div class="faded"><button id="ghost" type="button">Ghost button</button></div>
+  <div class="ignored-by-config"><span id="ignored">Ignored by selector</span></div>
+  <div inert><button id="inert-button" type="button">Inert</button></div>
+  <div aria-hidden="true"><a id="hidden-link" href="#x">Hidden link</a></div>
+  <p class="card one two three four" id="visible">A perfectly visible paragraph with quite a lot of words in it</p>
+  <div id="host"></div>
+  <iframe id="frame" title="Same-origin frame" srcdoc="<button id='inner' type='button'>Inner</button>"></iframe>
+</main>
+<script>
+  const root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.innerHTML = '<button id="shadow-button" type="button">In the shadow</button>';
+</script>
+</body>
+</html>

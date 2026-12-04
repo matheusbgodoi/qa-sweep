@@ -1,22 +1,25 @@
 import { runAxe } from "../lib/axe.js";
 import {
   assertServerReachable,
-  collectPageErrors,
   createQaContext,
   createResilientBrowser,
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
   mapPool,
+  progressLogger,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { consoleFinding } from "../lib/findings.js";
+import { failedFinding, notAuditedFinding } from "../lib/findings.js";
 import { imagesDiffer } from "../lib/image-diff.js";
+import { preflightStyles } from "../lib/preflight.js";
 import { A11Y_PROFILES, viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { openScreen } from "../lib/screen.js";
 import { clippedTextBoxes, inspectFocus, runningMotion, TEXT_SPACING_CSS } from "../probes/a11y-probes.js";
 import { measureLayout } from "../probes/layout-probe.js";
+import { attachSignals } from "../signals/index.js";
 import { scrollThrough } from "./layout.js";
 
 /** 1280 px at 400 % zoom = 320 CSS px (WCAG 1.4.10). */
@@ -36,7 +39,7 @@ const REFLOW_VIEWPORT = { width: 320, height: 640 };
  */
 export function runA11y(config, io = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetch, config);
     const { devices } = loadPlaywright();
     const routes = config.a11y.routes ?? config.routes;
     const profiles = config.profiles.a11y ?? A11Y_PROFILES;
@@ -45,20 +48,27 @@ export function runA11y(config, io = {}) {
       const jobs = routes.flatMap((route) =>
         profiles.map((profile, index) => ({ route, profile, first: index === 0 })),
       );
-      const browser = await createResilientBrowser(engine);
+      const browser = await createResilientBrowser(engine, { run, classicScrollbars: config.classicScrollbars });
       let rows;
       try {
-        rows = await mapPool(jobs, config.workers, async ({ route, profile, first }) => {
-          const findings = await auditRoute({ browser, route, profile, first, devices, config });
-          return {
-            heading: `${route} @ ${profile.name} (${engine})`,
-            route,
-            profile: profile.name,
-            engine,
-            url: joinUrl(config.baseUrl, route),
-            findings,
-          };
-        });
+        await preflightStyles(run, engine, browser, config);
+        const onProgress = progressLogger(log, `a11y · ${engine}`, jobs.length);
+        rows = await mapPool(
+          jobs,
+          config.workers,
+          async ({ route, profile, first }) => {
+            const findings = await auditRoute({ browser, engine, route, profile, first, devices, config });
+            return {
+              heading: `${route} @ ${profile.name} (${engine})`,
+              route,
+              profile: profile.name,
+              engine,
+              url: joinUrl(config.baseUrl, route),
+              findings,
+            };
+          },
+          { onProgress },
+        );
       } finally {
         await browser.close();
       }
@@ -67,15 +77,21 @@ export function runA11y(config, io = {}) {
   });
 }
 
-async function auditRoute({ browser, route, profile, first, devices, config }) {
+async function auditRoute({ browser, engine, route, profile, first, devices, config }) {
   const options = config.a11y;
   const findings = [];
   const url = joinUrl(config.baseUrl, route);
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config);
   const page = await context.newPage();
-  const errors = collectPageErrors(page);
+  const signals = await attachSignals(
+    page,
+    { config, engine, profile: profile.name, firstProfile: first, route, phase: "a11y", baseUrl: config.baseUrl },
+    { only: ["console"] },
+  );
   try {
-    await gotoAndSettle(page, url, config);
+    const screen = await openScreen(page, { route, config });
+    // A screen that is not the requested one has exactly one finding.
+    if (!screen.audited) return [notAuditedFinding(screen)];
     await scrollThrough(page, { maxSteps: config.maxScrollSteps });
     const axeFindings = await runAxe(page, options);
     findings.push(...axeFindings);
@@ -84,9 +100,9 @@ async function auditRoute({ browser, route, profile, first, devices, config }) {
     // Route-level checks run once (on the first profile) to avoid duplicates.
     if (first && options.reflow) findings.push(...(await checkReflow(page)));
     if (options.keyboard && !profile.touch) findings.push(...(await walkKeyboard(page, options.keyboardMaxTabs)));
-    if (errors.length) findings.push(consoleFinding(errors));
+    findings.push(...(await signals.collect()));
   } catch (error) {
-    findings.push(finding("run/failed", String(error).split("\n")[0].slice(0, 200)));
+    findings.push(failedFinding(error));
   } finally {
     await context.close().catch(() => {});
   }

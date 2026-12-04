@@ -1,6 +1,7 @@
 import { assertServerReachable, createResilientBrowser, joinUrl } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { loadDocument } from "../lib/document.js";
+import { devBuildRow, failedFinding, notAuditedFinding } from "../lib/findings.js";
 import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
@@ -18,15 +19,21 @@ export function runSeo(config, { fetchImpl = fetch, ...io } = {}) {
     await assertServerReachable(config.baseUrl, fetchImpl, config);
     const routes = config.seo.routes ?? config.routes;
     log(`→ seo · ${routes.length} route(s)`);
-    const browser = await createResilientBrowser("chromium");
+    const browser = await createResilientBrowser("chromium", { run });
     const rows = [];
     const titles = new Map();
+    let devEvidence = null;
     try {
       for (const route of routes) {
         const url = joinUrl(config.baseUrl, route);
         let findings;
         try {
           const doc = await loadDocument(browser, url, config, readHeadMetadata);
+          devEvidence ??= doc.devBuild.evidence;
+          if (!doc.screen.audited) {
+            rows.push({ heading: route, route, url, findings: [notAuditedFinding(doc.screen)] });
+            continue;
+          }
           findings = seoFindings(doc.data, doc.headers, config.seo);
           const title = doc.data.title.trim();
           if (title && titles.has(title))
@@ -35,13 +42,14 @@ export function runSeo(config, { fetchImpl = fetch, ...io } = {}) {
             );
           else if (title) titles.set(title, route);
         } catch (error) {
-          findings = [finding("run/failed", String(error).split("\n")[0].slice(0, 200))];
+          findings = [failedFinding(error)];
         }
         rows.push({ heading: route, route, url, findings });
       }
     } finally {
       await browser.close();
     }
+    if (devEvidence) rows.push(devBuildRow(devEvidence));
     rows.push({
       heading: "site: robots.txt and sitemap.xml",
       route: "/robots.txt",

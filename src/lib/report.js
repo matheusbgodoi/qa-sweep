@@ -1,8 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ConfigError } from "./config.js";
+import { playwrightInfo } from "./browser.js";
+import { CLI_SCOPE, ConfigError } from "./config.js";
 import { renderHtmlReport } from "./html-report.js";
-import { applyRuleOverrides, RULES, reachesFailLevel, severityRank } from "./rules.js";
+import { applyRuleOverrides, isRunRule, RULES, reachesFailLevel, severityRank } from "./rules.js";
 import { routeFromUrl, safeOrigin } from "./urls.js";
 
 /**
@@ -16,14 +19,24 @@ import { routeFromUrl, safeOrigin } from "./urls.js";
  * @typedef {{ config: Record<string, any>, sections: Section[], startedAt: Date, version: string }} Run
  */
 
-/** @returns {Run} */
+/**
+ * @param {Record<string, any>} config
+ * @param {string} [version]
+ * @returns {Run}
+ */
 export function createRun(config, version = "0.0.0") {
   return { config, sections: [], startedAt: new Date(), version };
 }
 
+/** Marks the start of a check: the next recorded section is timed from here. */
+export function beginSection(run) {
+  run.sectionClock = new Date();
+}
+
 /**
- * Applies rule overrides and the baseline, writes `<name>.md` / `<name>.json`,
- * prints the failing rows and records the section in the run.
+ * Applies rule overrides and the baseline, stamps each row's status and the
+ * section's timing, writes `<name>.md` / `<name>.json`, prints the failing
+ * rows and records the section in the run.
  *
  * @param {Run} run
  * @param {Section} section
@@ -36,10 +49,20 @@ export function recordSection(run, section, log = console.log) {
     const findings = applyRuleOverrides(row.findings, config.rules).map((f) =>
       baseline ? { ...f, isNew: !baseline.prints.has(fingerprint(section.command, row, f, config.baseUrl)) } : f,
     );
-    return { ...row, findings };
+    return { ...row, status: rowStatus({ findings }), findings };
   });
   const resolved = baseline ? resolvedFindings(section.command, rows, baseline, config.baseUrl) : undefined;
-  run.sections.push({ ...section, rows, ...(resolved ? { resolved } : {}) });
+  const startedAt = run.sectionClock ?? new Date();
+  const finishedAt = new Date();
+  run.sectionClock = finishedAt;
+  run.sections.push({
+    ...section,
+    rows,
+    ...(resolved ? { resolved } : {}),
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    durationMs: finishedAt.getTime() - startedAt.getTime(),
+  });
 
   mkdirSync(config.outDir, { recursive: true });
   const failing = rows.filter((row) => row.findings.length > 0);
@@ -49,7 +72,10 @@ export function recordSection(run, section, log = console.log) {
       log(`   ${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}  (${f.rule})`);
   }
   if (resolved?.length) log(`\n✓ ${resolved.length} finding(s) resolved since baseline`);
-  const summary = `${failing.length === 0 ? "✓" : "✗"} ${section.title}: ${rows.length - failing.length}/${rows.length} clean.`;
+  const notAudited = rows.filter((row) => row.status !== "audited").length;
+  const summary =
+    `${failing.length === 0 ? "✓" : "✗"} ${section.title}: ${rows.length - failing.length}/${rows.length} clean.` +
+    (notAudited ? ` ${notAudited} screen(s) NOT audited.` : "");
   log(`\n${summary} Report: ${join(config.outDir, `${section.name}.md`)}`);
   writeFileSync(join(config.outDir, `${section.name}.json`), JSON.stringify(rows, null, 2));
   writeFileSync(join(config.outDir, `${section.name}.md`), renderSectionMarkdown(section.title, summary, failing));
@@ -58,7 +84,8 @@ export function recordSection(run, section, log = console.log) {
 
 /**
  * Writes the run-wide outputs (results.json, index.html, junit.xml, SARIF,
- * GitHub annotations and job summary) and returns the run's exit code.
+ * GitHub annotations and job summary) and returns the run's exit code:
+ * 2 when most screens were not audited (session missing or expired?).
  *
  * @param {Run} run
  * @param {{ log?: (line: string) => void, env?: Record<string, string | undefined> }} [io]
@@ -69,6 +96,8 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
   mkdirSync(config.outDir, { recursive: true });
   const allRows = run.sections.flatMap((s) => s.rows);
   const totals = countFindings(allRows, { resolved: run.sections.reduce((n, s) => n + (s.resolved?.length ?? 0), 0) });
+  const coverage = coverageOf(run, totals);
+  const provenance = provenanceOf(run);
 
   writeFileSync(
     join(config.outDir, "results.json"),
@@ -81,10 +110,15 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
         baseUrl: config.baseUrl,
         failOn: config.failOn,
         totals,
+        coverage,
+        provenance,
         sections: run.sections.map((s) => ({
           command: s.command,
           name: s.name,
           title: s.title,
+          startedAt: s.startedAt,
+          finishedAt: s.finishedAt,
+          durationMs: s.durationMs,
           rows: s.rows.map(({ raw: _raw, ...row }) => row),
           ...(s.resolved ? { resolved: s.resolved } : {}),
         })),
@@ -96,7 +130,7 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
 
   const reporters = new Set(config.reporters);
   if (reporters.has("html")) {
-    const html = renderHtmlReport(run, { relativize: (p) => relative(config.outDir, p) });
+    const html = renderHtmlReport(run, { relativize: (p) => relative(config.outDir, p), coverage, provenance });
     writeFileSync(join(config.outDir, "index.html"), html);
   }
   if (reporters.has("junit")) writeFileSync(join(config.outDir, "junit.xml"), renderJunit(run));
@@ -105,17 +139,149 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
   if (reporters.has("github") && env.GITHUB_ACTIONS === "true") emitGithub(run, { log, env });
 
   const exitCode = exitCodeFor(allRows, config);
+  const unaudited = totals.notAudited + totals.failed;
   log(
-    `\n${exitCode === 0 ? "✓" : "✗"} qa-sweep: ${totals.error} error(s), ${totals.warning} warning(s), ${totals.info} info · ` +
+    `\n${exitCode === 0 && unaudited === 0 ? "✓" : "✗"} qa-sweep: ${totals.error} error(s), ${totals.warning} warning(s), ${totals.info} info · ` +
       `fail on: ${config.failOn}${config.baseline ? (config.onlyNew ? " (new findings only)" : " (baseline marked)") : ""}` +
+      `${unaudited ? ` · ${unaudited} screen(s) NOT audited` : ""}` +
+      `${coverage.partial ? ` · partial: ${coverage.reasons.join("; ")}` : ""}` +
       `${reporters.has("html") ? ` · open ${join(config.outDir, "index.html")}` : ""}`,
   );
+  if (mostlyNotAudited(totals, config)) {
+    log(
+      `✗ Most screens were NOT audited (${totals.notAudited} of ${totals.audited + totals.notAudited}) — session missing or expired?`,
+    );
+    return 2;
+  }
   return exitCode;
 }
 
+/** Run-level guard: with 2+ rows, more not-audited screens than `screen.maxNotAuditedRatio` allows. */
+function mostlyNotAudited(totals, config) {
+  const measured = totals.audited + totals.notAudited;
+  const ratio = config.screen?.maxNotAuditedRatio ?? 0.5;
+  return totals.rows >= 2 && measured > 0 && totals.notAudited / measured > ratio;
+}
+
+/** run/* findings always count, even with onlyNew: a screen that was not audited cannot be filtered out. */
 function exitCodeFor(rows, config) {
-  const findings = rows.flatMap((row) => row.findings).filter((f) => !config.onlyNew || f.isNew !== false);
+  const findings = rows
+    .flatMap((row) => row.findings)
+    .filter((f) => isRunRule(f.rule) || !config.onlyNew || f.isNew !== false);
   return reachesFailLevel(findings, config.failOn) ? 1 : 0;
+}
+
+/**
+ * What the run covered compared with what is configured, and why it is partial.
+ *
+ * @param {Run} run
+ * @param {ReturnType<typeof countFindings>} totals
+ */
+export function coverageOf(run, totals) {
+  const { config } = run;
+  const scope = config[CLI_SCOPE] ?? {};
+  const checksRun = [...new Set(run.sections.map((s) => s.command))];
+  const routesConfigured = (scope.configuredRoutes ?? config.routes).length;
+  const routesRun = config.routes.length;
+  const reasons = [];
+  if (scope.routesFromCli && routesRun < routesConfigured)
+    reasons.push(`routes sliced with --routes: ${routesRun} of ${routesConfigured}`);
+  const missingChecks = config.checks.filter((check) => !checksRun.includes(check));
+  if (scope.checksFromCli && missingChecks.length) reasons.push(`checks: ${checksRun.join(", ") || "none"} only`);
+  if (totals.notAudited) reasons.push(`${totals.notAudited} screen(s) not audited`);
+  return {
+    checksConfigured: [...config.checks],
+    checksRun,
+    engines: [...config.engines],
+    routesConfigured,
+    routesRun,
+    partial: reasons.length > 0,
+    reasons,
+  };
+}
+
+/**
+ * Where the results came from: tool, runtime, browsers, git revision and a
+ * hash of the config with every secret-bearing value redacted. Never a secret.
+ *
+ * @param {Run} run
+ * @param {{ cwd?: string }} [options]
+ */
+export function provenanceOf(run, { cwd = process.cwd() } = {}) {
+  const { config } = run;
+  const auth = config.auth ?? {};
+  const authModes = [
+    auth.storageState && "storageState",
+    auth.httpCredentials && "httpCredentials",
+    Object.keys(auth.headers ?? {}).length && "headers",
+    config.cookies?.length && "cookies",
+    auth.login && "login",
+  ].filter(Boolean);
+  return {
+    qaSweep: run.version,
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    playwright: playwrightVersion(),
+    browsers: { ...(run.provenance?.browsers ?? {}) },
+    git: gitRevision(cwd),
+    configHash: configHash(config),
+    authModes,
+    profileSet: config.profileSet ?? "default",
+    engines: [...(config.engines ?? [])],
+  };
+}
+
+function playwrightVersion() {
+  try {
+    return playwrightInfo().version;
+  } catch {
+    return null;
+  }
+}
+
+function gitRevision(cwd) {
+  const git = (args) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 5000 });
+  const head = git(["rev-parse", "HEAD"]);
+  if (head.status !== 0) return null;
+  const status = git(["status", "--porcelain"]);
+  if (status.status !== 0) return null;
+  return { sha: head.stdout.trim(), dirty: status.stdout.trim().length > 0 };
+}
+
+/** Keys whose values may hold secrets: every string beneath them is redacted before hashing. */
+const REDACTED_KEYS = new Set(["auth", "cookies", "localStorage"]);
+
+/**
+ * sha256 of the canonical JSON (sorted keys) of the config, with values under
+ * auth, cookies and localStorage replaced by "<redacted>".
+ *
+ * @param {Record<string, any>} config
+ */
+export function configHash(config) {
+  return createHash("sha256")
+    .update(canonicalJson(redact(config, false)))
+    .digest("hex");
+}
+
+function redact(value, secret) {
+  if (Array.isArray(value)) return value.map((item) => redact(item, secret));
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redact(item, secret || REDACTED_KEYS.has(key))]),
+    );
+  return secret && value !== null && value !== undefined ? "<redacted>" : value;
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.keys(value)
+      .sort()
+      .filter((key) => value[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value ?? null);
 }
 
 /**
@@ -238,8 +404,20 @@ function resolvedFindings(command, rows, baseline, baseUrl) {
  * @param {{ resolved?: number }} [extra]
  */
 export function countFindings(rows, { resolved = 0 } = {}) {
-  const totals = { error: 0, warning: 0, info: 0, rows: rows.length, failingRows: 0, resolved };
+  const totals = {
+    error: 0,
+    warning: 0,
+    info: 0,
+    rows: rows.length,
+    failingRows: 0,
+    audited: 0,
+    notAudited: 0,
+    failed: 0,
+    resolved,
+  };
+  const statusKey = { audited: "audited", "not-audited": "notAudited", failed: "failed" };
   for (const row of rows) {
+    totals[statusKey[row.status ?? rowStatus(row)]]++;
     if (row.findings.length) totals.failingRows++;
     for (const f of row.findings) totals[f.severity]++;
   }

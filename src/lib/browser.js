@@ -77,9 +77,18 @@ function testLaunchArgs() {
 }
 
 function launchOptions(engineName, classicScrollbars) {
-  const extra = engineName === "chromium" ? testLaunchArgs() : [];
-  if (engineName !== "chromium" || !classicScrollbars) return extra.length ? { args: extra } : {};
-  return { ...CLASSIC_SCROLLBAR_OPTIONS, args: [...CLASSIC_SCROLLBAR_OPTIONS.args, ...extra] };
+  if (engineName !== "chromium") return {};
+  const base = classicScrollbars ? CLASSIC_SCROLLBAR_OPTIONS : { args: [] };
+  const args = mergeDisabledFeatures([...base.args, ...testLaunchArgs()]);
+  return { ...base, ...(args.length ? { args } : {}) };
+}
+
+/** Chromium honours only the last --disable-features flag: merge them into one. */
+function mergeDisabledFeatures(args) {
+  const prefix = "--disable-features=";
+  const features = args.filter((a) => a.startsWith(prefix)).flatMap((a) => a.slice(prefix.length).split(","));
+  const others = args.filter((a) => !a.startsWith(prefix));
+  return features.length ? [...others, `${prefix}${[...new Set(features)].join(",")}`] : others;
 }
 
 async function launch(engine, engineName, options) {

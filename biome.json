@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["**", "!node_modules", "!qa-results", "!package-lock.json", "!**/*.md", "!test/fixtures/*.html"]
+    "includes": ["**", "!node_modules", "!qa-results", "!package-lock.json", "!**/*.md", "!test/fixtures/**/*.html"]
   },
   "formatter": {
     "indentStyle": "space",

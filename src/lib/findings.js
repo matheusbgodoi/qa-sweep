@@ -4,6 +4,6 @@
  */
 export { diffTextFragments } from "./findings/content.js";
 export { layoutFindings } from "./findings/layout.js";
-export { consoleFinding, devBuildRow, notAuditedFinding } from "./findings/page.js";
+export { consoleFinding, devBuildRow, failedFinding, failureMessage, notAuditedFinding } from "./findings/page.js";
 export { redirectFindings } from "./findings/redirects.js";
 export { stateFindings } from "./findings/states.js";

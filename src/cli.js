@@ -16,6 +16,7 @@ import { runSeo } from "./commands/seo.js";
 import { runStates } from "./commands/states.js";
 import { runVisual } from "./commands/visual.js";
 import { installBrowsers, SetupError } from "./lib/browser.js";
+import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
@@ -224,6 +225,7 @@ export async function runAll(config, { log = console.log, update = false, only =
   const run = createRun(config, readPackageVersion());
   const checks = CHECK_ORDER.filter((check) => config.checks.includes(check));
   log(`qa-sweep ${readPackageVersion()} · ${config.baseUrl} · checks: ${checks.join(", ")}`);
+  await verifyRevision(run, config);
   for (const check of checks) {
     const options = { log, run, ...(check === "visual" ? { update } : {}), ...(check === "states" ? { only } : {}) };
     await CHECK_RUNNERS[check](config, options);

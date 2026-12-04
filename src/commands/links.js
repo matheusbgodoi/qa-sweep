@@ -8,9 +8,11 @@ import {
   safeOrigin,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
+import { failureMessage, notAuditedFinding } from "../lib/findings.js";
 import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { openScreen } from "../lib/screen.js";
 
 const SKIPPED_SCHEMES = /^(mailto|tel|sms|javascript|data|blob|about|chrome|file):/i;
 
@@ -25,11 +27,13 @@ export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
   return runCheck(config, io, async (run, log) => {
     await assertServerReachable(config.baseUrl, fetchImpl, config);
     const appFetch = createAppFetch(config, { fetchImpl });
-    const crawl = await crawlSite(config, { log, appFetch });
+    const crawl = await crawlSite(config, { log, appFetch, run });
     log(`   ${crawl.pages.length} page(s) crawled · ${crawl.links.size} distinct link(s) to check`);
     const status = await checkLinks([...crawl.links.keys()], config, appFetch);
 
     const rows = crawl.pages.map((page) => {
+      if (page.screen && !page.screen.audited)
+        return { heading: page.path, route: page.path, url: page.url, findings: [notAuditedFinding(page.screen)] };
       const findings = [];
       if (page.failure) findings.push(finding("run/failed", page.failure));
       for (const href of page.links) {
@@ -59,7 +63,8 @@ export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
 export async function runDiscover(config, { log = console.log, write, fetchImpl = fetch } = {}) {
   await assertServerReachable(config.baseUrl, fetchImpl, config);
   const crawl = await crawlSite(config, { log, appFetch: createAppFetch(config, { fetchImpl }), collectOnly: true });
-  const routes = [...new Set(crawl.pages.filter((p) => !p.failure).map((p) => p.path))].sort();
+  const audited = (p) => !p.failure && !(p.screen && !p.screen.audited);
+  const routes = [...new Set(crawl.pages.filter(audited).map((p) => p.path))].sort();
   log(JSON.stringify(routes, null, 2));
   if (write) {
     writeFileSync(write, `${JSON.stringify(routes, null, 2)}\n`);
@@ -72,7 +77,7 @@ export async function runDiscover(config, { log = console.log, write, fetchImpl 
  * Breadth-first crawl from the configured routes (plus sitemap URLs), limited
  * to the baseUrl origin and `links.maxPages`.
  */
-export async function crawlSite(config, { log, appFetch, collectOnly = false }) {
+export async function crawlSite(config, { log, appFetch, collectOnly = false, run }) {
   const origin = safeOrigin(config.baseUrl);
   const ignore = config.links.ignore.map((pattern) => new RegExp(pattern));
   const isIgnored = (url) => ignore.some((re) => re.test(url));
@@ -82,17 +87,19 @@ export async function crawlSite(config, { log, appFetch, collectOnly = false }) 
     if (fromSitemap.length) log(`   sitemap.xml: ${fromSitemap.length} URL(s)`);
     seeds.push(...fromSitemap);
   }
+  const configured = new Set(config.routes);
   const queue = [...new Set(seeds)].filter((path) => !isIgnored(joinUrl(config.baseUrl, path)));
   const queued = new Set(queue);
   const pages = [];
   const links = new Map();
   log(`→ ${collectOnly ? "discover" : "links"} · crawling ${origin} (max ${config.links.maxPages} pages)`);
 
-  const browser = await createResilientBrowser("chromium");
+  const browser = await createResilientBrowser("chromium", { run });
   try {
     while (queue.length && pages.length < config.links.maxPages) {
       const path = queue.shift();
-      const page = await visit(browser, joinUrl(config.baseUrl, path), config);
+      // Configured routes go through the wrong-screen guard; crawled pages keep their crawl semantics.
+      const page = await visit(browser, path, config, { guard: configured.has(path) });
       page.path = path;
       pages.push(page);
       for (const href of page.links) {
@@ -118,10 +125,11 @@ export async function crawlSite(config, { log, appFetch, collectOnly = false }) 
   return { pages, links };
 }
 
-async function visit(browser, url, config) {
+async function visit(browser, path, config, { guard }) {
+  const url = joinUrl(config.baseUrl, path);
   const context = await createQaContext(await browser.get(), { viewport: { width: 1366, height: 768 } }, config);
   const page = await context.newPage();
-  const result = { url, links: [], failedRequests: [], mixedContent: [], failure: null };
+  const result = { url, links: [], failedRequests: [], mixedContent: [], failure: null, screen: null };
   const secure = url.startsWith("https:");
   page.on("requestfailed", (request) => {
     const reason = request.failure()?.errorText ?? "failed";
@@ -140,13 +148,18 @@ async function visit(browser, url, config) {
     if (secure && request.url().startsWith("http:")) result.mixedContent.push(request.url());
   });
   try {
-    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: config.navigationTimeoutMs });
-    if (response && response.status() >= 400) result.failure = `page answered ${response.status()}`;
-    await page.waitForLoadState("networkidle", { timeout: config.networkIdleTimeoutMs }).catch(() => {});
+    if (guard) {
+      result.screen = await openScreen(page, { route: path, config });
+      if (!result.screen.audited) return result;
+    } else {
+      const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: config.navigationTimeoutMs });
+      if (response && response.status() >= 400) result.failure = `page answered ${response.status()}`;
+      await page.waitForLoadState("networkidle", { timeout: config.networkIdleTimeoutMs }).catch(() => {});
+    }
     const hrefs = await page.evaluate(() => [...document.querySelectorAll("a[href]")].map((a) => a.href));
     result.links = [...new Set(hrefs.map(normalizeHref).filter(Boolean))];
   } catch (error) {
-    result.failure = String(error).split("\n")[0].slice(0, 200);
+    result.failure = failureMessage(error);
   } finally {
     await context.close().catch(() => {});
   }

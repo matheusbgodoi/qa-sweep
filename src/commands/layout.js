@@ -2,21 +2,23 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   assertServerReachable,
-  collectPageErrors,
   createQaContext,
   createResilientBrowser,
-  gotoAndSettle,
   joinUrl,
   loadPlaywright,
   mapPool,
+  progressLogger,
   routeSlug,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { layoutFindings } from "../lib/findings.js";
+import { failureMessage, layoutFindings, notAuditedFinding } from "../lib/findings.js";
+import { preflightStyles } from "../lib/preflight.js";
 import { resolveProfiles } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
+import { openScreen } from "../lib/screen.js";
 import { measureLayout } from "../probes/layout-probe.js";
 import { applyPseudoLocale } from "../probes/pseudo-locale.js";
+import { attachSignals } from "../signals/index.js";
 
 /**
  * Route × device-profile sweep for every configured engine.
@@ -27,35 +29,47 @@ import { applyPseudoLocale } from "../probes/pseudo-locale.js";
  */
 export function runLayout(config, io = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetch, config);
     const { devices } = loadPlaywright();
     for (const engine of config.engines) {
       const { profiles, missing } = resolveProfiles(engine, devices, {
         chromium: config.profiles.chromium ?? undefined,
         webkit: config.profiles.webkit ?? undefined,
         orientation: config.orientation,
+        profileSet: config.profileSet,
       });
       if (missing.length) log(`! ${engine}: unknown Playwright device(s) skipped: ${missing.join(", ")}`);
       const pseudo = config.pseudoLocale ? ` · pseudo-locale ${config.pseudoLocale}` : "";
       log(`→ layout · ${engine} · ${config.routes.length} route(s) × ${profiles.length} profile(s)${pseudo}`);
 
-      const jobs = config.routes.flatMap((route) => profiles.map((profile) => ({ route, profile })));
-      const browser = await createResilientBrowser(engine);
+      const jobs = config.routes.flatMap((route) =>
+        profiles.map((profile, index) => ({ route, profile, firstProfile: index === 0 })),
+      );
+      const browser = await createResilientBrowser(engine, { run, classicScrollbars: config.classicScrollbars });
       let rows;
       try {
-        rows = await mapPool(jobs, config.workers, async ({ route, profile }) => {
-          const result = await sweepOne({ browser, engine, route, profile, config });
-          return {
-            heading: `${route} @ ${profile.name} (${profile.width}px, ${engine})`,
-            route,
-            profile: profile.name,
-            engine,
-            url: joinUrl(config.baseUrl, route),
-            findings: layoutFindings(result),
-            screenshots: result.screenshots,
-            raw: result,
-          };
-        });
+        await preflightStyles(run, engine, browser, config);
+        const onProgress = progressLogger(log, `layout · ${engine}`, jobs.length);
+        rows = await mapPool(
+          jobs,
+          config.workers,
+          async ({ route, profile, firstProfile }) => {
+            const result = await sweepOne({ browser, engine, route, profile, firstProfile, config });
+            return {
+              heading: `${route} @ ${profile.name} (${profile.width}px, ${engine})`,
+              route,
+              ...(config.pseudoLocale ? { variant: config.pseudoLocale } : {}),
+              profile: profile.name,
+              engine,
+              url: joinUrl(config.baseUrl, route),
+              findings: rowFindings(result),
+              screenshots: result.screenshots,
+              ...(result.blockedOrigins.length ? { blockedOrigins: result.blockedOrigins } : {}),
+              raw: result,
+            };
+          },
+          { onProgress },
+        );
       } finally {
         await browser.close();
       }
@@ -74,20 +88,35 @@ export function runLayout(config, io = {}) {
   });
 }
 
-async function sweepOne({ browser, engine, route, profile, config }) {
+/** A screen that is not the requested one has exactly one finding: run/not-audited. */
+function rowFindings(result) {
+  if (result.screen && !result.screen.audited) return [notAuditedFinding(result.screen)];
+  return [...layoutFindings(result), ...result.signals];
+}
+
+async function sweepOne({ browser, engine, route, profile, firstProfile, config }) {
   const context = await createQaContext(await browser.get(), profile.contextOptions, config);
   const page = await context.newPage();
-  const errors = collectPageErrors(page);
+  const signals = await attachSignals(page, {
+    config,
+    engine,
+    profile: profile.name,
+    firstProfile,
+    route,
+    phase: "layout",
+    baseUrl: config.baseUrl,
+  });
   const result = {
     route,
     engine,
     profile: profile.name,
     width: profile.width,
     touch: profile.touch,
-    finalPath: null,
+    screen: null,
     measurement: null,
     screenshots: [],
-    errors,
+    signals: [],
+    blockedOrigins: [],
     failure: null,
   };
   const probeOptions = {
@@ -97,9 +126,8 @@ async function sweepOne({ browser, engine, route, profile, config }) {
     minInputFontPx: config.minInputFontPx,
   };
   try {
-    await gotoAndSettle(page, joinUrl(config.baseUrl, route), config);
-    const finalUrl = new URL(page.url());
-    result.finalPath = finalUrl.pathname + finalUrl.search;
+    result.screen = await openScreen(page, { route, config });
+    if (!result.screen.audited) return result;
     if (config.pseudoLocale) await page.evaluate(applyPseudoLocale, config.pseudoLocale);
 
     const shotDir = join(config.outDir, "screenshots", routeSlug(route));
@@ -122,9 +150,11 @@ async function sweepOne({ browser, engine, route, profile, config }) {
     const atEnd = await page.evaluate(measureLayout, probeOptions);
     result.measurement.coveredByBar = atEnd.atBottom ? atEnd.coveredByBar : [];
     result.measurement.bottomBar = atEnd.bottomBar;
+    result.signals = await signals.collect();
   } catch (error) {
-    result.failure = String(error).split("\n")[0].slice(0, 200);
+    result.failure = failureMessage(error);
   } finally {
+    result.blockedOrigins = [...(context.__qaSweepBlocked ?? [])];
     await context.close().catch(() => {});
   }
   return result;

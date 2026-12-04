@@ -3,20 +3,24 @@ import { join } from "node:path";
 import { runAxe } from "../lib/axe.js";
 import {
   assertServerReachable,
-  collectPageErrors,
   createQaContext,
   createResilientBrowser,
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
   mapPool,
+  progressLogger,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { stateFindings } from "../lib/findings.js";
+import { failureMessage, notAuditedFinding, stateFindings } from "../lib/findings.js";
+import { preflightStyles } from "../lib/preflight.js";
 import { STATE_PROFILES, viewportContextOptions, withOrientation } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { openScreen } from "../lib/screen.js";
+import { resolveWorstToken } from "../lib/worst-case-data.js";
 import { measureLayer } from "../probes/layer-probe.js";
+import { attachSignals } from "../signals/index.js";
 
 /** Fraction of the viewport left when an on-screen keyboard is open. */
 const KEYBOARD_VISIBLE_FRACTION = 0.45;
@@ -37,7 +41,7 @@ export function runStates(config, { only = [], ...io } = {}) {
       log('→ states · skipped: no "states" in the config (see `qa-sweep init`).');
       return;
     }
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetch, config);
     const { devices } = loadPlaywright();
     const profiles = withOrientation(config.profiles.states ?? STATE_PROFILES, config.orientation);
 
@@ -48,24 +52,33 @@ export function runStates(config, { only = [], ...io } = {}) {
           .filter(
             (p) => !scenario.only || scenario.only.some((name) => p.name === name || p.name === `${name}-landscape`),
           )
-          .map((profile) => ({ scenario, profile })),
+          .map((profile, index) => ({ scenario, profile, firstProfile: index === 0 })),
       );
-      const browser = await createResilientBrowser(engine);
+      const browser = await createResilientBrowser(engine, { run, classicScrollbars: config.classicScrollbars });
       let rows;
       try {
-        rows = await mapPool(jobs, config.workers, async ({ scenario, profile }) => {
-          const result = await auditOne({ browser, engine, scenario, profile, devices, config });
-          return {
-            heading: `${scenario.name} (${scenario.route}) @ ${profile.name}, ${engine}`,
-            route: scenario.route,
-            profile: profile.name,
-            engine,
-            url: joinUrl(config.baseUrl, scenario.route),
-            findings: [...stateFindings(result), ...result.axe],
-            screenshots: result.screenshot ? [result.screenshot] : [],
-            raw: result,
-          };
-        });
+        await preflightStyles(run, engine, browser, config);
+        const onProgress = progressLogger(log, `states · ${engine}`, jobs.length);
+        rows = await mapPool(
+          jobs,
+          config.workers,
+          async ({ scenario, profile, firstProfile }) => {
+            const result = await auditOne({ browser, engine, scenario, profile, firstProfile, devices, config });
+            return {
+              heading: `${scenario.name} (${scenario.route}) @ ${profile.name}, ${engine}`,
+              route: scenario.route,
+              state: scenario.name,
+              profile: profile.name,
+              engine,
+              url: joinUrl(config.baseUrl, scenario.route),
+              findings: rowFindings(result),
+              screenshots: result.screenshot ? [result.screenshot] : [],
+              ...(result.blockedOrigins.length ? { blockedOrigins: result.blockedOrigins } : {}),
+              raw: result,
+            };
+          },
+          { onProgress },
+        );
       } finally {
         await browser.close();
       }
@@ -78,10 +91,24 @@ export function runStates(config, { only = [], ...io } = {}) {
   });
 }
 
-async function auditOne({ browser, engine, scenario, profile, devices, config }) {
+/** A screen that is not the requested one has exactly one finding: run/not-audited. */
+function rowFindings(result) {
+  if (result.screen && !result.screen.audited) return [notAuditedFinding(result.screen)];
+  return [...stateFindings(result), ...result.axe, ...result.signals];
+}
+
+async function auditOne({ browser, engine, scenario, profile, firstProfile, devices, config }) {
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config);
   const page = await context.newPage();
-  const errors = collectPageErrors(page);
+  const signals = await attachSignals(page, {
+    config,
+    engine,
+    profile: profile.name,
+    firstProfile,
+    route: scenario.route,
+    phase: "states",
+    baseUrl: config.baseUrl,
+  });
   const result = {
     scenario: scenario.name,
     route: scenario.route,
@@ -94,12 +121,15 @@ async function auditOne({ browser, engine, scenario, profile, devices, config })
     escapeCloses: null,
     axe: [],
     screenshot: null,
-    errors,
+    screen: null,
+    signals: [],
+    blockedOrigins: [],
     failure: null,
   };
   const probeOptions = { ignoreSelectors: config.ignoreSelectors, minTapTarget: config.minTapTarget };
   try {
-    await gotoAndSettle(page, joinUrl(config.baseUrl, scenario.route), config);
+    result.screen = await openScreen(page, { route: scenario.route, config });
+    if (!result.screen.audited) return result;
     result.triggered = await runSteps(page, scenario.steps ?? [], config);
     result.measurement = await page.evaluate(measureLayer, probeOptions);
 
@@ -135,9 +165,11 @@ async function auditOne({ browser, engine, scenario, profile, devices, config })
       await page.waitForTimeout(400);
       result.escapeCloses = await page.evaluate((selector) => !document.querySelector(selector), DIALOG_SELECTOR);
     }
+    result.signals = await signals.collect();
   } catch (error) {
-    result.failure = String(error).split("\n")[0].slice(0, 200);
+    result.failure = failureMessage(error);
   } finally {
+    result.blockedOrigins = [...(context.__qaSweepBlocked ?? [])];
     await context.close().catch(() => {});
   }
   return result;
@@ -171,7 +203,7 @@ export async function runSteps(page, steps, config) {
     await locator.scrollIntoViewIfNeeded().catch(() => {});
     try {
       if (action === "click") await locator.click({ timeout: 6000 });
-      else await locator.fill(step.value, { timeout: 6000 });
+      else await locator.fill(resolveWorstToken(step.value), { timeout: 6000 });
     } catch {
       return false;
     }

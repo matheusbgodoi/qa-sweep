@@ -7,6 +7,8 @@ import { consoleFinding } from "../lib/findings/page.js";
 import { isFirstParty } from "../lib/urls.js";
 
 const MAX_TEXT = 200;
+/** Chromium's error for a request qa-sweep aborted itself (network.block / blockThirdParty): not the page's fault. */
+const BLOCKED_BY_QA_SWEEP = /net::ERR_BLOCKED_BY_CLIENT/;
 
 /**
  * Calls `onError({ text, url })` for every console error and uncaught
@@ -37,7 +39,7 @@ function scriptUrlOf(error) {
 
 /**
  * Splits console entries into first-party and third-party texts, dropping
- * `console.ignore` matches. Entries without a URL (inline scripts, the page
+ * `console.ignore` matches and the errors of requests qa-sweep blocked. Entries without a URL (inline scripts, the page
  * itself) are first-party. Pure.
  *
  * @param {Array<{ text: string, url: string }>} entries
@@ -48,7 +50,7 @@ export function classifyConsoleErrors(entries, { baseUrl, ignore = [], firstPart
   const firstParty = [];
   const thirdParty = [];
   for (const entry of entries) {
-    if (patterns.some((re) => re.test(entry.text))) continue;
+    if (BLOCKED_BY_QA_SWEEP.test(entry.text) || patterns.some((re) => re.test(entry.text))) continue;
     const ours = !entry.url || !/^https?:/.test(entry.url) || isFirstParty(entry.url, baseUrl, firstPartyOrigins);
     (ours ? firstParty : thirdParty).push(entry.text);
   }

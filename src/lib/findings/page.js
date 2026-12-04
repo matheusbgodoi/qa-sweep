@@ -43,3 +43,26 @@ export function devBuildRow(evidence) {
     ],
   };
 }
+
+/**
+ * The `run/failed` finding for an error thrown while measuring one row. A
+ * SetupError (missing browser, wrong build, unstyled app…) is re-thrown: it is
+ * the run's problem (exit 2), not one row's.
+ *
+ * @param {unknown} error
+ * @returns {import("../rules.js").Finding}
+ */
+export function failedFinding(error) {
+  if (error?.name === "SetupError") throw error;
+  return finding("run/failed", failureMessage(error));
+}
+
+/**
+ * First line of an error, at most 200 characters; re-throws a SetupError.
+ *
+ * @param {unknown} error
+ */
+export function failureMessage(error) {
+  if (error?.name === "SetupError") throw error;
+  return String(error).split("\n")[0].slice(0, 200);
+}

@@ -5,11 +5,16 @@ import {
   gotoAndSettle,
   joinUrl,
   loadPlaywright,
+  progressLogger,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
+import { devBuildRow, failureMessage, notAuditedFinding } from "../lib/findings.js";
+import { detectDevBuild } from "../lib/network-ledger.js";
+import { preflightStyles } from "../lib/preflight.js";
 import { PERF_PROFILES, viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { openScreen } from "../lib/screen.js";
 
 /**
  * DevTools "Slow 4G" + 4x CPU — the values Lighthouse uses when it applies
@@ -33,43 +38,59 @@ const POOR = { lcpMs: 4000, cls: 0.25, tbtMs: 600, fcpMs: 3000 };
  */
 export function runPerf(config, io = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetch, config);
     const { devices } = loadPlaywright();
     const routes = config.perf.routes ?? config.routes;
     const profiles = config.profiles.perf ?? PERF_PROFILES;
     log(`→ perf · chromium · ${routes.length} route(s) × ${profiles.length} profile(s) × ${config.perf.runs} run(s)`);
-    const browser = await createResilientBrowser("chromium");
+    const browser = await createResilientBrowser("chromium", { run });
     const rows = [];
+    let devEvidence = null;
     try {
+      await preflightStyles(run, "chromium", browser, config);
+      const onProgress = progressLogger(log, "perf · chromium", routes.length * profiles.length);
       for (const route of routes) {
         for (const profile of profiles) {
           const throttled = config.perf.throttling === "mobile" ? profile.touch : false;
           const samples = [];
           let failure = null;
+          let screen = null;
           for (let i = 0; i < config.perf.runs; i++) {
             try {
-              samples.push(await measureOnce({ browser, route, profile, throttled, devices, config }));
+              // The first sample goes through the wrong-screen guard; a screen that is not the route is not measured again.
+              const sample = await measureOnce({ browser, route, profile, throttled, devices, config, guard: i === 0 });
+              if (i === 0) screen = sample.screen;
+              if (screen && !screen.audited) break;
+              devEvidence ??= sample.devEvidence;
+              samples.push(sample.metrics);
             } catch (error) {
-              failure = String(error).split("\n")[0].slice(0, 200);
+              failure = failureMessage(error);
               break;
             }
           }
-          const metrics = failure ? null : summarize(samples);
+          const notAudited = screen && !screen.audited;
+          const metrics = failure || notAudited ? null : summarize(samples);
           rows.push({
             heading: `${route} @ ${profile.name}${throttled ? " (Slow 4G, 4x CPU)" : ""}`,
             route,
             profile: profile.name,
             engine: "chromium",
             url: joinUrl(config.baseUrl, route),
-            findings: failure ? [finding("run/failed", failure)] : perfFindings(metrics, config.perf.budgets),
+            findings: notAudited
+              ? [notAuditedFinding(screen)]
+              : failure
+                ? [finding("run/failed", failure)]
+                : perfFindings(metrics, config.perf.budgets),
             metrics,
             raw: { samples },
           });
+          onProgress(rows.length);
         }
       }
     } finally {
       await browser.close();
     }
+    if (devEvidence) rows.push(devBuildRow(devEvidence));
     for (const row of rows)
       if (row.metrics)
         log(
@@ -81,7 +102,7 @@ export function runPerf(config, io = {}) {
 
 const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
 
-async function measureOnce({ browser, route, profile, throttled, devices, config }) {
+async function measureOnce({ browser, route, profile, throttled, devices, config, guard }) {
   const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config, {
     intercept: false,
   });
@@ -103,16 +124,23 @@ async function measureOnce({ browser, route, profile, throttled, devices, config
       });
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: MOBILE_THROTTLING.cpuSlowdown });
     }
-    await gotoAndSettle(page, joinUrl(config.baseUrl, route), {
+    const requested = [];
+    page.on("request", (request) => requested.push({ url: request.url() }));
+    const loadConfig = {
       ...config,
       navigationTimeoutMs: Math.max(config.navigationTimeoutMs, throttled ? 90000 : 0),
       networkIdleTimeoutMs: Math.max(config.networkIdleTimeoutMs, 10000),
-    });
+    };
+    let screen = null;
+    if (guard) screen = await openScreen(page, { route, config: loadConfig });
+    else await gotoAndSettle(page, joinUrl(config.baseUrl, route), loadConfig);
+    if (screen && !screen.audited) return { screen, metrics: null, devEvidence: null };
     // Quiet period so late long tasks and layout shifts are counted.
     await page.waitForTimeout(throttled ? 3000 : 1500);
     const vitals = await page.evaluate(() => window.__qaSweepVitals.snapshot());
     const images = await page.evaluate(inspectImages);
-    return { ...vitals, transferKb: transferBytes / 1024, images };
+    const dev = detectDevBuild(requested, screen?.devMarkers ?? {});
+    return { screen, metrics: { ...vitals, transferKb: transferBytes / 1024, images }, devEvidence: dev.evidence };
   } finally {
     await context.close().catch(() => {});
   }

@@ -69,6 +69,8 @@ const LEGACY_PAGES = {
  * @returns {Promise<{ baseUrl: string, altOrigin: string, close: () => Promise<void> }>}
  */
 export async function startFixtureServer() {
+  // Chromium's Local Network Access checks block 127.0.0.1 → localhost requests: tests only, never production.
+  process.env.QA_SWEEP_TEST_LAUNCH_ARGS ??= "--disable-features=LocalNetworkAccessChecks";
   const routeModules = await loadRouteModules();
   const ctx = { baseUrl: "", altOrigin: "", dispatch: null };
   const dispatch = async (req, res, url) => {

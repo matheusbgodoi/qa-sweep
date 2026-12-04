@@ -1,14 +1,9 @@
-import {
-  assertServerReachable,
-  createQaContext,
-  createResilientBrowser,
-  gotoAndSettle,
-  joinUrl,
-} from "../lib/browser.js";
+import { assertServerReachable, createQaContext, createResilientBrowser, joinUrl } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { diffTextFragments } from "../lib/findings.js";
+import { diffTextFragments, failureMessage, notAuditedFinding } from "../lib/findings.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
+import { openScreen } from "../lib/screen.js";
 
 const MAX_LISTED = 25;
 
@@ -28,12 +23,12 @@ export function runContentDiff(config, { baselineUrl, candidateUrl, ...io }) {
     await assertServerReachable(baselineUrl);
     await assertServerReachable(candidateUrl);
 
-    const browser = await createResilientBrowser("chromium");
+    const browser = await createResilientBrowser("chromium", { run });
     const rows = [];
     try {
       for (const route of routes) {
-        const baseline = await readVisibleText(browser, joinUrl(baselineUrl, route), viewport, config);
-        const candidate = await readVisibleText(browser, joinUrl(candidateUrl, route), viewport, config);
+        const baseline = await readVisibleText(browser, { baseUrl: baselineUrl, route }, viewport, config);
+        const candidate = await readVisibleText(browser, { baseUrl: candidateUrl, route }, viewport, config);
         rows.push({
           heading: route,
           route,
@@ -49,6 +44,13 @@ export function runContentDiff(config, { baselineUrl, candidateUrl, ...io }) {
 }
 
 function describeDiff(baseline, candidate) {
+  // Both sides must show the requested screen; otherwise the diff compares a login wall or a 404.
+  for (const [side, read] of [
+    ["baseline", baseline],
+    ["candidate", candidate],
+  ])
+    if (read.screen && !read.screen.audited)
+      return [notAuditedFinding({ ...read.screen, detail: `${side} ${read.screen.detail}` })];
   if (baseline.failure || candidate.failure)
     return [finding("run/failed", `${baseline.failure ?? ""} ${candidate.failure ?? ""}`.trim())];
   const { removed, added } = diffTextFragments(baseline.fragments, candidate.fragments);
@@ -61,11 +63,12 @@ function describeDiff(baseline, candidate) {
   return [...list("content/removed", "REMOVED −", removed), ...list("content/added", "ADDED +", added)];
 }
 
-async function readVisibleText(browser, url, viewport, config) {
+async function readVisibleText(browser, { baseUrl, route }, viewport, config) {
   const context = await createQaContext(await browser.get(), { viewport }, config);
   const page = await context.newPage();
   try {
-    await gotoAndSettle(page, url, config);
+    const screen = await openScreen(page, { route, config, baseUrl });
+    if (!screen.audited) return { fragments: [], failure: null, screen };
     // Scrolling mounts what only appears on scroll (reveals, lazy sections).
     await page.evaluate(async () => {
       for (let y = 0; y < document.body.scrollHeight; y += 500) {
@@ -74,9 +77,9 @@ async function readVisibleText(browser, url, viewport, config) {
       }
     });
     await page.waitForTimeout(500);
-    return { fragments: await page.evaluate(extractVisibleText), failure: null };
+    return { fragments: await page.evaluate(extractVisibleText), failure: null, screen };
   } catch (error) {
-    return { fragments: [], failure: String(error).split("\n")[0].slice(0, 160) };
+    return { fragments: [], failure: failureMessage(error), screen: null };
   } finally {
     await context.close().catch(() => {});
   }
