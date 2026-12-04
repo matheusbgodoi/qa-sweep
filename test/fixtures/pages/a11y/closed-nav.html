@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Closed shadow navigation</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  button { min-height: 44px; font-size: 16px; }
+  button:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+</style></head>
+<body><main>
+  <h1>Shop</h1>
+  <!-- Twelve links inside a closed root: activeElement stays the host for twelve presses. -->
+  <site-nav></site-nav>
+  <p><button type="button">After nav</button></p>
+</main>
+<script>
+  customElements.define("site-nav", class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: "closed" });
+      root.innerHTML =
+        "<style>a:focus-visible{outline:3px solid #1a5fb4}</style>" +
+        Array.from({ length: 12 }, (_, i) => `<a href="#item-${i}">Item ${i}</a> `).join("");
+    }
+  });
+</script></body></html>

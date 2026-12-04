@@ -14,6 +14,39 @@
 export function installDomHelpers() {
   if (window.__qaSweepDom) return;
 
+  // Closed shadow roots are invisible from outside (host.shadowRoot is null, as for a light-DOM
+  // custom element): record them as the page creates them. Runs before any page script.
+  const closedRoots = new WeakMap();
+  const attachShadow = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function attachShadowRecorded(init) {
+    const root = attachShadow.call(this, init);
+    if (init?.mode === "closed") closedRoots.set(this, root);
+    return root;
+  };
+
+  /** True when the page gave el a closed shadow root. */
+  const hasClosedShadowRoot = (el) => closedRoots.has(el);
+
+  const FOCUSABLE =
+    'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, summary, audio[controls], video[controls], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+  const MAX_COUNTED_STOPS = 200;
+
+  /** Tab stops inside el's closed shadow root, nested roots included (0 when it has none). */
+  const closedFocusStops = (el) => {
+    let count = 0;
+    const visit = (root) => {
+      for (const node of root.querySelectorAll("*")) {
+        if (count >= MAX_COUNTED_STOPS) return;
+        if (node.matches(FOCUSABLE)) count++;
+        const inner = node.shadowRoot ?? closedRoots.get(node);
+        if (inner) visit(inner);
+      }
+    };
+    const root = closedRoots.get(el);
+    if (root) visit(root);
+    return count;
+  };
+
   /** Parent across shadow roots (host) — the composed tree. */
   const parentOf = (node) => node.parentElement ?? node.getRootNode?.()?.host ?? null;
 
@@ -119,6 +152,8 @@ export function installDomHelpers() {
       label,
       inLightDom,
       identity,
+      hasClosedShadowRoot,
+      closedFocusStops,
     }),
     configurable: false,
     enumerable: false,

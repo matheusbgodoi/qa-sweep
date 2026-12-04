@@ -138,6 +138,15 @@ describe("a11y keyboard walk", () => {
     }
   });
 
+  it("walks past a closed shadow root with twelve focus stops: no trap", async () => {
+    for (const engine of ["chromium", "webkit"]) {
+      const result = await walk(engine, "/a11y/closed-nav");
+      const traps = result.findings.filter((f) => f.rule === "a11y/keyboard-trap");
+      assert.deepEqual(traps, [], `${engine}: ${result.visited.join(" | ")}`);
+      assert.match(result.visited.join(" | "), /After nav/, `${engine}: ${result.visited.join(" | ")}`);
+    }
+  });
+
   it("reports focus hidden behind a fixed banner (a11y/focus-obscured)", async () => {
     const result = await walk("chromium", "/a11y/obscured");
     const obscured = result.findings.filter((f) => f.rule === "a11y/focus-obscured");

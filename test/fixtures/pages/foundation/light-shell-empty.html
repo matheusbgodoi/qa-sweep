@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crashed app shell</title>
+</head>
+<body>
+<!-- A light-DOM custom element (no shadow root at all) that rendered nothing: the page is empty. -->
+<app-shell style="display: block; min-height: 100vh"></app-shell>
+<script>
+  customElements.define("app-shell", class extends HTMLElement {});
+</script>
+</body>
+</html>

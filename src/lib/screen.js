@@ -70,8 +70,9 @@ async function takeSnapshot(page, response, readySelector, readyTimeoutMs) {
 /**
  * Runs inside the page: visible text, media and dev-build markers. Text and
  * media inside open shadow roots count (web-component apps render there), and
- * a shown custom element with a closed shadow root counts as media: its
- * content is rendered but unreadable.
+ * a shown element with a closed shadow root (recorded by the DOM helpers as the
+ * page attaches it) counts as media: its content is rendered but unreadable.
+ * A light-DOM custom element that rendered nothing is still an empty page.
  */
 function readScreen(maxText) {
   const isShown = (el) => {
@@ -96,9 +97,8 @@ function readScreen(maxText) {
     .join(" ");
   const MEDIA = "img, svg, canvas, video, picture, iframe";
   const media = [document, ...shadowRoots].flatMap((root) => [...root.querySelectorAll(MEDIA)]);
-  const closedHosts = [...document.querySelectorAll("*")].filter(
-    (el) => el.localName.includes("-") && customElements.get(el.localName) && !el.shadowRoot,
-  );
+  const hasClosedRoot = window.__qaSweepDom?.hasClosedShadowRoot ?? (() => false);
+  const closedHosts = [...document.querySelectorAll("*")].filter(hasClosedRoot);
   let nextBuildId = null;
   try {
     nextBuildId = JSON.parse(document.getElementById("__NEXT_DATA__")?.textContent ?? "null")?.buildId ?? null;

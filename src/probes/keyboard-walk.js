@@ -15,8 +15,9 @@ import { finding } from "../lib/rules.js";
  * position: five identical "Read more" buttons scrolled into the same spot are
  * five stops. A trap is the SAME element keeping focus for three presses, or
  * for eleven when it has focus stops of its own that activeElement cannot see
- * (the month/day/year fields of a date input, video controls, the buttons of
- * a closed shadow root).
+ * (the month/day/year fields of a date input, video controls), or for its
+ * number of inner stops plus three when it hosts a closed shadow root (the DOM
+ * helpers record closed roots as the page attaches them).
  *
  * Is focus visible — without blur()/focus() (they fire focusout, close
  * focus-driven menus and change the tab order):
@@ -40,6 +41,10 @@ const PAD = 6;
 const SETTLE_MS = 80;
 const TRAP_REPEATS = 2;
 const INTERNAL_STOP_REPEATS = 10;
+
+/** Presses one element may keep focus before it is a trap: its own hidden stops (closed root, date parts) first. */
+const allowedRepeats = (stop) =>
+  Math.max(stop.closedStops + TRAP_REPEATS, stop.internalStops ? INTERNAL_STOP_REPEATS : TRAP_REPEATS);
 const MAX_FINDINGS = 12;
 const MIN_INDICATOR_CONTRAST = 3;
 
@@ -124,7 +129,7 @@ export async function walkKeyboard(page, { engine, maxTabs, changeOnFocus = true
       }
       if (stop.key === previous?.key) {
         repeats++;
-        if (repeats < (stop.internalStops ? INTERNAL_STOP_REPEATS : TRAP_REPEATS)) continue;
+        if (repeats < allowedRepeats(stop)) continue;
         report("a11y/keyboard-trap", `focus does not move past ${stop.id}`, stop.id);
         break;
       }
@@ -421,6 +426,7 @@ export function inspectFocus(el) {
   const hidden = dom.isScreenReaderOnly(el) || dom.isInvisible(el);
   const id = dom.label(el, { classes: 2, text: 30 });
   const internalStops = hasInternalFocusStops(el);
+  const closedStops = dom.closedFocusStops(el);
   const userAgentRing = getComputedStyle(el).outlineStyle === "auto";
 
   const composedContains = (ancestor, node) => {
@@ -470,15 +476,15 @@ export function inspectFocus(el) {
     covered,
     sampled,
     internalStops,
+    closedStops,
     userAgentRing,
   };
 
-  /** Tab moves between parts of these while document.activeElement stays on them. */
+  /** Tab moves between parts of these while document.activeElement stays on them (closed roots: closedStops). */
   function hasInternalFocusStops(node) {
     const name = node.localName;
     if (name === "input") return ["date", "time", "datetime-local", "month", "week"].includes(node.type);
     if (name === "video" || name === "audio") return node.controls;
-    // A defined custom element without an open shadow root: a closed root whose inner stops are invisible.
-    return name.includes("-") && !node.shadowRoot && Boolean(customElements.get(name));
+    return false;
   }
 }

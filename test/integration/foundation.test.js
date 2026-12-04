@@ -141,6 +141,16 @@ describe("wrong-screen guard: statuses, blocking screens, empty pages", () => {
     onlyNotAudited(clean, /app shell "#app-shell" not visible after 300 ms/);
   });
 
+  it("does not audit an empty light-DOM custom element (it has no closed shadow root)", async () => {
+    const config = configFor({
+      routes: ["/foundation/light-shell-empty"],
+      engines: ["chromium", "webkit"],
+      profiles: { chromium: [LAPTOP], webkit: [LAPTOP] },
+    });
+    await runLayout(config, { log: silent });
+    for (const name of ["layout-chromium", "layout-webkit"]) onlyNotAudited(readJson(config, name)[0], /page is empty/);
+  });
+
   it("audits web-component shells and a page that writes its state into the query", async () => {
     const routes = ["/foundation/shadow-app", "/foundation/shadow-closed", "/foundation/query-sync"];
     const config = configFor({
