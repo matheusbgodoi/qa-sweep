@@ -1,0 +1,45 @@
+/** Findings every check shares: console output, the wrong-screen verdict, dev builds. */
+import { finding } from "../rules.js";
+
+/**
+ * One finding for a page's console errors (the first three in the message).
+ *
+ * @param {string[]} errors
+ * @param {{ thirdParty?: boolean, severity?: "error"|"warning"|"info" }} [options]
+ *   thirdParty → `page/third-party-console-error` (errors logged by another origin's scripts)
+ * @returns {import("../rules.js").Finding}
+ */
+export function consoleFinding(errors, { thirdParty = false, severity } = {}) {
+  const rule = thirdParty ? "page/third-party-console-error" : "page/console-error";
+  return finding(rule, `console: ${errors.slice(0, 3).join(" ‖ ")}`, {
+    target: errors[0]?.slice(0, 80),
+    ...(severity ? { severity } : {}),
+  });
+}
+
+/**
+ * The single finding of a row whose screen was not the one requested.
+ *
+ * @param {{ reason: string | null, detail: string }} verdict a ScreenVerdict from src/lib/screen.js
+ * @returns {import("../rules.js").Finding}
+ */
+export function notAuditedFinding(verdict) {
+  return finding("run/not-audited", `NOT audited: ${verdict.detail}`, { target: verdict.reason ?? "unknown" });
+}
+
+/**
+ * The section-level row emitted once when any page of a section came from a development build.
+ *
+ * @param {string} evidence what gave it away (e.g. "/@vite/client")
+ */
+export function devBuildRow(evidence) {
+  return {
+    heading: "site: build",
+    route: "/",
+    findings: [
+      finding("run/dev-build", `development build detected (${evidence}); numbers do not represent production`, {
+        target: "dev-build",
+      }),
+    ],
+  };
+}

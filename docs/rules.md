@@ -1,6 +1,6 @@
 # Rule reference
 
-<!-- Generated from src/lib/rules.js by `npm run docs`. Do not edit by hand. -->
+<!-- Generated from src/rules/*.js by `npm run docs`. Do not edit by hand. -->
 
 Every finding carries a rule id. Change a rule's severity, or turn it off, with `rules` in the config:
 
@@ -8,19 +8,29 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 { "rules": { "layout/clipped-text": "info", "seo/open-graph": "off", "a11y/axe/*": "error" } }
 ```
 
-`prefix/*` matches every rule under that prefix; the most specific key wins.
+`prefix/*` matches every rule under that prefix; the most specific key wins. `run/*` rules can be raised but never lowered or turned off: a screen that was not audited always counts.
 
 ## run
 
 | Rule | Default | What it means |
 |---|---|---|
 | `run/failed` | error | The page could not be loaded or measured; nothing about it was audited. |
+| `run/not-audited` | error | The screen measured is not the one requested (redirect, HTTP error, blocking screen, missing app shell or empty page); nothing about the route was audited. |
+| `run/dev-build` | warning | Results come from a development build (HMR client, dev React); performance, security and SEO numbers do not represent production. |
+| `run/waiver-expired` | warning | A waiver passed its `until` date; the finding counts again. |
+
+## page
+
+| Rule | Default | What it means |
+|---|---|---|
+| `page/console-error` | warning | The page logged console errors or threw uncaught exceptions. |
+| `page/third-party-console-error` | info | A script from another origin logged an error; usually outside the team's control. |
+| `page/failed-request` | warning | A first-party fetch/XHR answered 4xx/5xx or failed while the screen was measured. |
 
 ## layout
 
 | Rule | Default | What it means |
 |---|---|---|
-| `layout/redirected` | warning | The route redirected elsewhere (often: no session) — the requested screen was not audited. |
 | `layout/horizontal-scroll` | error | The document is wider than the viewport, so the page scrolls sideways. |
 | `layout/overflow` | error | An element extends past the viewport edge (only the outermost culprit is reported). |
 | `layout/clipped-by-parent` | warning | Content is half-cut by a parent with overflow hidden/clip that does not scroll. |
@@ -28,12 +38,6 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
 | `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
 | `layout/clipped-text` | warning | Text is cut by overflow hidden without an ellipsis, so the reader cannot tell it is truncated. |
-
-## page
-
-| Rule | Default | What it means |
-|---|---|---|
-| `page/console-error` | warning | The page logged console errors or threw uncaught exceptions. |
 
 ## states
 
@@ -130,6 +134,14 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `visual/diff` | error | The screenshot differs from the approved baseline beyond the threshold. |
 | `visual/size-changed` | error | The screenshot dimensions differ from the baseline (page height changed). |
 | `visual/new-baseline` | info | No baseline existed; the current screenshot was saved as one. |
+
+## Deprecated ids
+
+Still accepted in `rules` and `waivers` (with a warning).
+
+| Removed | Replaced by |
+|---|---|
+| `layout/redirected` | `run/not-audited` |
 
 ## a11y/axe/*
 

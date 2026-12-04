@@ -19,7 +19,6 @@ const rules = (findings) => findings.map((f) => f.rule);
 
 const layoutResult = (overrides) => ({
   route: "/",
-  finalPath: "/",
   touch: true,
   measurement: { ...cleanMeasurement },
   errors: [],
@@ -32,10 +31,9 @@ describe("layoutFindings", () => {
     assert.deepEqual(layoutFindings(layoutResult({})), []);
   });
 
-  it("reports redirects, overflow and console errors", () => {
+  it("reports overflow and console errors (redirects are the screen guard's job: run/not-audited)", () => {
     const findings = layoutFindings(
       layoutResult({
-        finalPath: "/login",
         measurement: {
           ...cleanMeasurement,
           horizontalScroll: true,
@@ -48,7 +46,6 @@ describe("layoutFindings", () => {
     assert.deepEqual(
       findings.map(({ rule, severity, message }) => ({ rule, severity, message })),
       [
-        { rule: "layout/redirected", severity: "warning", message: "redirected to /login" },
         {
           rule: "layout/horizontal-scroll",
           severity: "error",
@@ -58,7 +55,8 @@ describe("layoutFindings", () => {
         { rule: "page/console-error", severity: "warning", message: "console: boom" },
       ],
     );
-    assert.equal(findings[2].target, "div.banner", "the target makes the finding's fingerprint stable");
+    assert.equal(findings[0].target, "document", "a stable target keeps fingerprints distinct");
+    assert.equal(findings[1].target, "div.banner", "the target makes the finding's fingerprint stable");
   });
 
   it("applies tap-target and iOS-zoom rules only to touch profiles", () => {
