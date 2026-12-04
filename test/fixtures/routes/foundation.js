@@ -11,9 +11,47 @@ const html = (res, status, body, headers = {}) => {
 const page = (title, body) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title></head><body><main>${body}</main></body></html>`;
 
+/** Server hits per "METHOD path?query" under /foundation/count/, reset by GET /foundation/hits?reset. */
+let hits = {};
+/** What the alt origin received under /foundation/alt/: the path and whether x-secret came along. */
+let altSeen = [];
+
 /** @type {(req: any, res: any, url: URL, ctx: { baseUrl: string, altOrigin: string, dispatch: Function }) => Promise<boolean>} */
 export default async function foundationRoutes(req, res, url, ctx) {
   const path = url.pathname;
+  if (path === "/foundation/hits") {
+    if (url.searchParams.has("reset")) {
+      hits = {};
+      altSeen = [];
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ hits, altSeen }));
+    return true;
+  }
+  if (path.startsWith("/foundation/count/")) {
+    const key = `${req.method} ${path.slice("/foundation/count".length)}${url.search}`;
+    hits[key] = (hits[key] ?? 0) + 1;
+    return countedRoute(req, res, url, hits[key]);
+  }
+  if (path.startsWith("/foundation/alt/")) {
+    altSeen.push({ path: path + url.search, secret: req.headers["x-secret"] ?? null, host: req.headers.host });
+    res.writeHead(200, { "content-type": "image/svg+xml", "access-control-allow-origin": "*" });
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+    return true;
+  }
+  if (path === "/foundation/avatar") {
+    // A same-origin image that 302s to the alt origin (an avatar behind a presigned bucket URL).
+    const target = `${ctx.altOrigin}/foundation/alt/avatar.svg`;
+    html(
+      res,
+      200,
+      page(
+        "Avatar",
+        `<h1>Profile</h1><p>Profile picture below.</p><img src="/hop?to=${encodeURIComponent(target)}" width="10" height="10" alt="">`,
+      ),
+    );
+    return true;
+  }
   if (path === "/private") {
     res.writeHead(302, { location: "/login" });
     res.end();
@@ -89,4 +127,38 @@ export default async function foundationRoutes(req, res, url, ctx) {
     return true;
   }
   return false;
+}
+
+/**
+ * /count/once?token=… redirects to /count/ok on its first hit only (a one-time
+ * link), then to /count/used. /count/form posts to /count/submit, which
+ * answers 303 → /count/done (post/redirect/get).
+ */
+function countedRoute(req, res, url, hit) {
+  const path = url.pathname.slice("/foundation/count".length);
+  if (path === "/once") {
+    res.writeHead(302, { location: hit === 1 ? "/foundation/count/ok" : "/foundation/count/used" });
+    res.end();
+    return true;
+  }
+  if (path === "/submit") {
+    res.writeHead(303, { location: "/foundation/count/done" });
+    res.end();
+    return true;
+  }
+  if (path === "/form") {
+    html(
+      res,
+      200,
+      page(
+        "Form",
+        '<h1>Form</h1><form method="post" action="/foundation/count/submit"><input name="q" value="hello"><button>Send</button></form>',
+      ),
+    );
+    return true;
+  }
+  const body = { "/ok": "Link accepted", "/used": "Link already used", "/done": "Thanks, received" }[path];
+  if (!body) return false;
+  html(res, 200, page(body, `<h1>${body}</h1><p>${body}.</p>`));
+  return true;
 }

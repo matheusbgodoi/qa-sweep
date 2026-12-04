@@ -95,6 +95,30 @@ describe("perf: throttling with auth.headers", () => {
   }
 });
 
+describe("perf: auth.headers", () => {
+  it("never reach another origin through a same-origin subresource redirect", async () => {
+    await fetch(`${server.baseUrl}/foundation/hits?reset`);
+    await perfRows({ routes: ["/foundation/avatar"], perf: { runs: 1 }, auth: { headers: { "x-secret": "S" } } });
+    const { altSeen } = await (await fetch(`${server.baseUrl}/foundation/hits`)).json();
+    assert.ok(altSeen.length > 0, "the avatar reached the other origin");
+    assert.deepEqual(
+      altSeen.filter((seen) => seen.secret !== null),
+      [],
+    );
+  });
+
+  it("do not delay the document: TTFB with and without them agree", async () => {
+    const ttfb = async (auth) => {
+      const [row] = await perfRows({ routes: ["/slow?ms=600"], perf: { runs: 1 }, auth });
+      return row.metrics.ttfbMs;
+    };
+    const plain = await ttfb({});
+    const authenticated = await ttfb({ headers: { "x-secret": "S" } });
+    assert.ok(plain >= 600, `TTFB ${plain} ms`);
+    assert.ok(Math.abs(authenticated - plain) < 300, `TTFB ${authenticated} ms with headers vs ${plain} ms without`);
+  });
+});
+
 describe("perf: LCP diagnostics (G54)", () => {
   it("flags a lazy-loaded LCP image and gives the breakdown", async () => {
     const rows = await perfRows({ routes: ["/perf/lcp-lazy"], perf: { runs: 1, budgets: { lcpMs: 1 } } });

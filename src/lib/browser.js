@@ -175,12 +175,10 @@ export function wasBlockedByQaSweep(request) {
  * @param {import("playwright").Browser} browser
  * @param {Record<string, any>} contextOptions
  * @param {Record<string, any>} config
- * @param {{ intercept?: boolean, realNetwork?: boolean }} [options] intercept=false keeps the server's real
- *   CSP (header checks, performance); realNetwork=true (perf) lets the browser itself load every response so
- *   CDP throttling and transfer accounting apply: same-origin requests get auth.headers through
- *   route.continue, and only documents are fetched first to see whether they redirect
+ * @param {{ intercept?: boolean }} [options] intercept=false keeps the server's real CSP and lets the
+ *   browser load every response itself (header checks, performance: CDP throttling and transfer accounting)
  */
-export async function createQaContext(browser, contextOptions, config, { intercept = true, realNetwork = false } = {}) {
+export async function createQaContext(browser, contextOptions, config, { intercept = true } = {}) {
   const auth = config.auth ?? {};
   const origin = safeOrigin(config.baseUrl);
   if (auth.storageState && !existsSync(auth.storageState))
@@ -193,21 +191,65 @@ export async function createQaContext(browser, contextOptions, config, { interce
 
   const blocked = new Set();
   context.__qaSweepBlocked = blocked;
+  const engine = browser.browserType().name();
+  const headers = Object.keys(auth.headers ?? {}).length ? auth.headers : null;
+  // Chromium pauses every redirect hop for a CDP client: headers are decided hop by hop, without a pre-fetch.
+  const headersPerHop = Boolean(headers && origin && engine === "chromium");
+  if (headersPerHop) addHeadersPerHop(context, origin, headers);
   const rules = {
     origin,
-    headers: Object.keys(auth.headers ?? {}).length ? auth.headers : null,
+    headers,
+    routeHeaders: Boolean(headers && !headersPerHop),
     strip: Boolean(intercept && config.stripUpgradeInsecureRequests),
     shouldBlock: blockPredicate(config),
     blocked,
-    engine: browser.browserType().name(),
-    realNetwork,
+    engine,
   };
-  if (rules.strip || rules.headers || rules.shouldBlock)
+  if (rules.strip || rules.routeHeaders || rules.shouldBlock)
     await context.route("**/*", (route) => handleRoute(route, rules));
 
   await context.addInitScript(installDomHelpers);
   await seedContext(context, config, origin);
   return context;
+}
+
+/**
+ * Chromium: adds `headers` to every request and every redirect hop on
+ * `origin`, and removes them from any hop that leaves it. A CDP Fetch client
+ * sees each hop separately (Playwright's route.continue() would apply its
+ * headers to every hop, and a pre-fetch would send each request twice and
+ * distort timing). Every page the context opens gets the hook before its
+ * first request; a popup the page opens itself may load its first document
+ * without the headers (never with them on another origin).
+ */
+function addHeadersPerHop(context, origin, headers) {
+  const names = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+  const added = Object.entries(headers).map(([name, value]) => ({ name, value: String(value) }));
+  const hooks = new WeakMap();
+  const hook = (page) => {
+    if (!hooks.has(page)) hooks.set(page, hookPage(page));
+    return hooks.get(page);
+  };
+  const hookPage = async (page) => {
+    const cdp = await context.newCDPSession(page);
+    cdp.on("Fetch.requestPaused", ({ requestId, request }) => {
+      const kept = Object.entries(request.headers)
+        .filter(([name]) => !names.has(name.toLowerCase()))
+        .map(([name, value]) => ({ name, value }));
+      const onOrigin = safeOrigin(request.url) === origin;
+      cdp.send("Fetch.continueRequest", { requestId, headers: onOrigin ? [...kept, ...added] : kept }).catch(() => {});
+    });
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+  };
+  const newPage = context.newPage.bind(context);
+  context.newPage = async (...args) => {
+    const page = await newPage(...args);
+    await hook(page);
+    return page;
+  };
+  context.on("page", (page) => {
+    hook(page).catch(() => {});
+  });
 }
 
 /** localStorage, cookies, fixed clock and seeded Math.random. */
@@ -259,13 +301,13 @@ function blockPredicate(config) {
 /**
  * One handler for every request:
  * - blocked requests are aborted and their origin recorded;
- * - auth headers go ONLY to the app's own origin, never to analytics or CDNs.
- *   Such requests are fetched here without following redirects. Playwright
- *   never routes the later hops of a redirect again, and route.continue()
- *   applies its headers to every hop, so a redirect is replayed with the
- *   headers only when its whole chain stays on the app's origin (D49);
  * - documents served over http on a loopback/private host lose
- *   `upgrade-insecure-requests` (see stripUpgradeInsecureRequests).
+ *   `upgrade-insecure-requests` (see stripUpgradeInsecureRequests);
+ * - outside Chromium, auth headers go ONLY to the app's own origin, never to
+ *   analytics or CDNs. Such requests are fetched here without following
+ *   redirects: Playwright never routes the later hops of a redirect again, and
+ *   route.continue() applies its headers to every hop (D49).
+ *   Chromium gets its headers per hop from addHeadersPerHop instead.
  */
 async function handleRoute(route, rules) {
   const request = route.request();
@@ -276,20 +318,19 @@ async function handleRoute(route, rules) {
     blockedRequests.add(request);
     return route.abort("blockedbyclient").catch(() => {});
   }
-  const merged = rules.headers && safeOrigin(url) === rules.origin ? { ...request.headers(), ...rules.headers } : null;
-  const strip = rules.strip && request.resourceType() === "document" && servesLocally(url);
-  if (!merged && !strip) return route.continue().catch(() => {});
-  // perf: a fulfilled response skips CDP throttling, so only documents are fetched (to see a redirect first).
-  // Known gap: a same-origin SUBRESOURCE that redirects to another origin carries auth.headers on that hop
-  // in perf runs (route.continue applies them to every hop); pre-fetching every subresource would distort timing.
-  if (rules.realNetwork && !request.isNavigationRequest()) return route.continue({ headers: merged }).catch(() => {});
+  const sameOrigin = rules.headers && safeOrigin(url) === rules.origin;
+  const isDocument = request.resourceType() === "document";
+  const strip = rules.strip && isDocument && servesLocally(url);
+  if (!strip && !(rules.routeHeaders && sameOrigin)) return route.continue().catch(() => {});
+  // WebKit cannot take a fulfilled redirect nor a rewritten navigation: a form post goes to the network as is.
+  if (rules.engine === "webkit" && isDocument && !isReplayable(request)) return route.continue().catch(() => {});
+  const merged = sameOrigin ? { ...request.headers(), ...rules.headers } : null;
   try {
     // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
     // them itself and page.url() still reveals the redirect. Following them
     // here would silently serve the target's body under the original URL.
     const response = await route.fetch({ maxRedirects: 0, ...(merged ? { headers: merged } : {}) });
     if (isRedirect(response)) return await followRedirect(route, response, rules, merged);
-    if (rules.realNetwork) return await route.continue({ headers: merged });
     const responseHeaders = { ...response.headers() };
     const csp = responseHeaders["content-security-policy"];
     if (strip && csp) responseHeaders["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
@@ -302,21 +343,24 @@ async function handleRoute(route, rules) {
 
 const isRedirect = (response) => response.status() >= 300 && response.status() < 400 && response.headers().location;
 
+const isReplayable = (request) => ["GET", "HEAD"].includes(request.method());
+
 /**
- * Lets the browser follow a redirect the handler fetched. WebKit refuses a
- * fulfilled 3xx (the navigation would hang until its timeout), so GET and HEAD
- * hops are replayed with route.continue(), carrying the auth headers only when
- * every hop stays on the app's origin. Any other method was already sent once:
- * Chromium takes the 3xx as is; WebKit continues to the Location with a GET
- * (a 303 after a form post), without auth, instead of posting twice.
+ * Lets the browser follow a redirect the handler fetched. Chromium follows a
+ * fulfilled 3xx itself, so each hop reaches the server once. WebKit refuses a
+ * fulfilled 3xx (the navigation would hang until its timeout), so a GET or
+ * HEAD hop is requested again with route.continue(), carrying the auth headers
+ * only when every hop stays on the app's origin. Other WebKit subresources
+ * continue to the Location with a GET (a 303 after a post) instead of posting
+ * twice.
  */
 async function followRedirect(route, response, rules, merged) {
   const request = route.request();
-  if (["GET", "HEAD"].includes(request.method())) {
+  if (rules.engine !== "webkit") return route.fulfill({ response });
+  if (isReplayable(request)) {
     const keepHeaders = merged && (await chainStaysOnOrigin(route, response, rules.origin, merged));
     return route.continue(keepHeaders ? { headers: merged } : undefined);
   }
-  if (rules.engine !== "webkit") return route.fulfill({ response });
   return route.continue({ url: new URL(response.headers().location, request.url()).href, method: "GET" });
 }
 
@@ -360,11 +404,11 @@ export async function stripUpgradeInsecureRequests(context) {
     handleRoute(route, {
       origin: null,
       headers: null,
+      routeHeaders: false,
       strip: true,
       shouldBlock: null,
       blocked: new Set(),
       engine: context.browser()?.browserType().name(),
-      realNetwork: false,
     }),
   );
 }

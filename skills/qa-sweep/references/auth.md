@@ -43,7 +43,11 @@ Preview deployments are often protected by a header or basic auth:
 - Secrets go in environment variables; `${NAME}` and `${NAME:-fallback}` are replaced at
   load time. A missing variable without a fallback is a config error, not an empty string.
 - Headers are added **only to requests to the app's own origin**, so a token is never sent
-  to analytics, fonts or CDNs. Basic-auth credentials are also scoped to the origin.
+  to analytics, fonts or CDNs, and are checked again on every redirect hop. Basic-auth
+  credentials are also scoped to the origin.
+- WebKit cost: a same-origin redirect is requested once by qa-sweep (to see where the chain
+  ends) and again by the browser, and form posts go without `auth.headers`. Chromium has
+  neither cost.
 
 ## Option 3 — mock backend
 

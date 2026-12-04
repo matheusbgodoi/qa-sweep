@@ -257,6 +257,50 @@ describe("redirects through qa-sweep's request handler", () => {
     });
   }
 
+  const hitsAfter = async (engine, config, action) => {
+    await fetch(`${server.baseUrl}/foundation/hits?reset`);
+    const browser = await createResilientBrowser(engine);
+    try {
+      const context = await createQaContext(await browser.get(), {}, config);
+      const page = await context.newPage();
+      await action(page);
+      return { url: page.url(), ...(await (await fetch(`${server.baseUrl}/foundation/hits`)).json()) };
+    } finally {
+      await browser.close();
+    }
+  };
+  const withSecret = () => configFor({ auth: { headers: { "x-secret": "S" } } });
+
+  for (const config of [() => configFor({}), withSecret])
+    it(`chromium: a redirecting document reaches the server once (one-time links work)${config === withSecret ? " with auth.headers" : ""}`, async () => {
+      const { url, hits } = await hitsAfter("chromium", config(), (page) =>
+        page.goto(`${server.baseUrl}/foundation/count/once?token=abc`, { timeout: 8000 }),
+      );
+      assert.equal(url, `${server.baseUrl}/foundation/count/ok`);
+      assert.deepEqual(hits, { "GET /once?token=abc": 1, "GET /ok": 1 });
+    });
+
+  for (const engine of ["chromium", "webkit"])
+    for (const config of [() => configFor({}), withSecret])
+      it(`${engine}: a form post answered 303 lands on the Location${config === withSecret ? " with auth.headers" : ""}`, async () => {
+        const { url, hits } = await hitsAfter(engine, config(), async (page) => {
+          await page.goto(`${server.baseUrl}/foundation/count/form`, { timeout: 8000 });
+          await Promise.all([page.waitForURL(/\/done$/, { timeout: 8000 }), page.click("button")]);
+        });
+        assert.equal(url, `${server.baseUrl}/foundation/count/done`);
+        assert.deepEqual(hits, { "GET /form": 1, "POST /submit": 1, "GET /done": 1 });
+      });
+
+  for (const engine of ["chromium", "webkit"])
+    it(`${engine}: a same-origin image redirected to another origin never carries auth.headers there`, async () => {
+      const { altSeen } = await hitsAfter(engine, withSecret(), async (page) => {
+        await page.goto(`${server.baseUrl}/foundation/avatar`, { timeout: 8000 });
+        await page.waitForLoadState("networkidle");
+      });
+      assert.equal(altSeen.length, 1, JSON.stringify(altSeen));
+      assert.equal(altSeen[0].secret, null);
+    });
+
   it("webkit: the wrong-screen guard reports a login redirect instead of a timeout", async () => {
     const config = configFor({
       routes: ["/private", "/clean"],

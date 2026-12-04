@@ -55,7 +55,9 @@ All notable changes to this project are documented here. The format follows
   same-origin redirect chains keep `auth.headers`, chains that leave the origin never get
   them.
 - `perf` with `auth.headers` measures through the throttled network (it measured at
-  localhost speed before).
+  localhost speed before), without requesting the document twice.
+- In Chromium a redirect reaches the server once, so one-time links (`?token=`) still work.
+  In WebKit a form post answered with a redirect lands on its target.
 - A first route that does not load no longer aborts the run as an internal error; a broken
   `.mjs` config is a config error (exit 2).
 - No false positives from: web-component apps (shadow DOM text), SPAs writing state into the
@@ -72,7 +74,7 @@ All notable changes to this project are documented here. The format follows
 - A credential the scanner recognises is redacted in every finding and raw value, not only
   in `security/secret-in-bundle`.
 - `auth.headers` and credentials never follow a redirect to another origin (Node probes and
-  browser).
+  browser, every hop, every check including `perf`).
 - The GitHub Action no longer interpolates inputs into shell scripts and pins its release.
 
 ## [1.0.0] — 2026-12-03

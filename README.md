@@ -618,7 +618,11 @@ The file contains live cookies: **git-ignore `.auth/`**. It covers cookies and l
 (not sessionStorage). Use one file per role.
 
 **2. Headers or basic auth** for protected previews — sent **only to the app's own origin**,
-never to third parties:
+never to third parties, and re-checked on every redirect hop (a same-origin image that
+redirects to a bucket or CDN reaches it without them). In Chromium each hop is decided as
+it happens, so nothing is requested twice. In WebKit qa-sweep has to request a redirecting
+same-origin URL itself first to see where the chain ends, so the first hop reaches the
+server twice (avoid one-time links there), and a form post is sent without `auth.headers`:
 
 ```json
 {
