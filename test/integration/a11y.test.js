@@ -129,6 +129,15 @@ describe("a11y keyboard walk", () => {
     );
   });
 
+  it("walks past date/time inputs, closed shadow roots and video controls: no trap (D15, D71)", async () => {
+    for (const engine of ["chromium", "webkit"]) {
+      const result = await walk(engine, "/a11y/internal-stops");
+      const traps = result.findings.filter((f) => f.rule === "a11y/keyboard-trap");
+      assert.deepEqual(traps, [], `${engine}: ${result.visited.join(" | ")}`);
+      assert.match(result.visited.join(" | "), /Send/, `${engine}: ${result.visited.join(" | ")}`);
+    }
+  });
+
   it("reports focus hidden behind a fixed banner (a11y/focus-obscured)", async () => {
     const result = await walk("chromium", "/a11y/obscured");
     const obscured = result.findings.filter((f) => f.rule === "a11y/focus-obscured");
@@ -157,6 +166,20 @@ describe("a11y keyboard walk", () => {
     assert.match(result.findings[0].message, /contrasts 1\.\d\d:1/);
     const good = await walk("chromium", "/a11y/kbd-basic");
     assert.deepEqual(good.findings, []);
+  });
+
+  it("does not judge the contrast of the browser's own focus ring (2.4.13 exemption)", async () => {
+    for (const engine of ["chromium", "webkit"]) {
+      const result = await walk(engine, "/a11y/ua-ring");
+      assert.match(result.visited.join(" | "), /A button/, engine);
+      assert.deepEqual(result.findings, [], engine);
+    }
+  });
+
+  it("does not call focus hidden by an invisible (opacity: 0) layer", async () => {
+    const result = await walk("chromium", "/a11y/invisible-layers");
+    assert.match(result.visited.join(" | "), /Product link/);
+    assert.deepEqual(result.findings, []);
   });
 
   it("reports change of context on focus: a dialog and a navigation (a11y/change-on-focus)", async () => {
@@ -289,6 +312,12 @@ describe("a11y check", () => {
     const config = configFor({ routes: ["/a11y/spacing-span"], a11y: { textSpacing: true } });
     const targets = ofRule(await a11yFindings(config), "a11y/text-spacing").map((f) => f.target);
     assert.deepEqual(targets.sort(), ["div#a.chip", "div#b.chip"]);
+  });
+
+  it("does not judge text spacing on invisible text", async () => {
+    const config = configFor({ routes: ["/a11y/invisible-layers"], a11y: { textSpacing: true } });
+    const findings = await a11yFindings(config);
+    assert.deepEqual(ofRule(findings, "a11y/text-spacing"), [], describeAll(findings));
   });
 
   it("ignores hidden infinite animations under reduced motion (D44)", async () => {

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controls with internal focus stops</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button, input { min-height: 44px; font-size: 16px; }
+  a:focus-visible, button:focus-visible, input:focus-visible, video:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  video { display: block; width: 320px; height: 180px; background: #222; }
+</style></head>
+<body><main>
+  <h1>Book a visit</h1>
+  <p><a href="#first">First</a></p>
+  <!-- Tab moves between month, day and year (Chromium) while activeElement stays the input. -->
+  <label for="day">Day</label> <input id="day" type="date">
+  <label for="hour">Hour</label> <input id="hour" type="time">
+  <!-- Focus moves between the inner buttons; activeElement stays the host. -->
+  <picker-closed></picker-closed>
+  <!-- WebKit tabs through the internal parts of the controls. -->
+  <video controls muted aria-label="Clinic tour"></video>
+  <p><button type="button">Send</button></p>
+</main>
+<script>
+  customElements.define("picker-closed", class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: "closed", delegatesFocus: true });
+      root.innerHTML = "<button>Morning</button><button>Afternoon</button><button>Evening</button>";
+    }
+  });
+</script></body></html>

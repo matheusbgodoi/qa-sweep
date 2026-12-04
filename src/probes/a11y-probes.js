@@ -58,7 +58,8 @@ export function runningMotion() {
  * (WCAG 1.4.12 spacing, 1.4.4 resize) so only clipping caused by the change is
  * reported. The clipping box usually wraps its text in a child (a span in a
  * fixed-height chip), so its whole textContent counts, not only direct text.
- * Screen-reader-only and ignored selectors are skipped.
+ * Screen-reader-only, invisible (opacity 0, visibility hidden) and ignored
+ * elements are skipped: nobody sees their text being cut.
  *
  * @param {{ ignoreSelectors?: string[] }} options
  */
@@ -77,6 +78,7 @@ export function clippedTextBoxes({ ignoreSelectors = [] } = {}) {
     if (!clipsX && !clipsY) continue;
     if ((el.textContent || "").trim().length < 4 || ignored(el)) continue;
     if (el.clientWidth <= 2 || el.clientHeight <= 2) continue; // sr-only pattern
+    if (window.__qaSweepDom?.isInvisible(el)) continue;
     const cutX = clipsX && style.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2;
     const cutY = clipsY && style.webkitLineClamp === "none" && el.scrollHeight > el.clientHeight + 2;
     if (cutX || cutY) out.push({ target: label(el), axis: cutX ? "horizontally" : "vertically" });
