@@ -7,9 +7,10 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
 /**
- * Public suffixes with two labels, so `shop.example.co.uk` and `cdn.example.co.uk`
- * are one site, plus the shared hosting suffixes of the Public Suffix List's
- * private section, so `other.vercel.app` is not `mine.vercel.app`.
+ * Public suffixes of two or more labels, so `shop.example.co.uk` and
+ * `cdn.example.co.uk` are one site, plus the shared hosting and tunnel
+ * suffixes of the Public Suffix List's private section, so `other.vercel.app`
+ * is not `mine.vercel.app`. The longest listed suffix wins (`up.railway.app`).
  */
 const MULTI_LABEL_SUFFIXES = new Set([
   "co.uk",
@@ -51,7 +52,33 @@ const MULTI_LABEL_SUFFIXES = new Set([
   "azurewebsites.net",
   "appspot.com",
   "amplifyapp.com",
+  // Tunnels and preview hosts agents use to expose a local app.
+  "trycloudflare.com",
+  "ngrok-free.app",
+  "ngrok-free.dev",
+  "ngrok.app",
+  "ngrok.dev",
+  "ngrok.io",
+  "loca.lt",
+  "gitlab.io",
+  "azurestaticapps.net",
+  "surge.sh",
+  "deno.dev",
+  "replit.app",
+  "repl.co",
+  "webflow.io",
+  "framer.app",
+  "framer.website",
+  "myshopify.com",
+  "blogspot.com",
+  "glitch.me",
+  "railway.app",
+  "up.railway.app",
+  "s3.amazonaws.com",
 ]);
+/** S3 regional endpoints (s3.eu-west-1.amazonaws.com, s3-website-us-east-1.amazonaws.com, …): one tenant per bucket. */
+const S3_REGIONAL_SUFFIX = /^s3[.-][a-z0-9.-]+\.amazonaws\.com$/;
+const LONGEST_SUFFIX_LABELS = 4;
 
 /** @param {string} url @returns {string | null} the URL's origin, or null when it does not parse */
 export function safeOrigin(url) {
@@ -217,6 +244,14 @@ function registrableDomain(hostname) {
     .replace(/\.$/, "");
   if (isIP(host) || !host.includes(".")) return host;
   const labels = host.split(".");
-  const size = MULTI_LABEL_SUFFIXES.has(labels.slice(-2).join(".")) ? 3 : 2;
-  return labels.slice(-size).join(".");
+  return labels.slice(-(sharedSuffixLabels(labels) + 1)).join(".");
+}
+
+/** Labels of the longest listed public suffix `labels` ends with (1 when none: a plain TLD). */
+function sharedSuffixLabels(labels) {
+  for (let size = Math.min(LONGEST_SUFFIX_LABELS, labels.length - 1); size >= 2; size--) {
+    const suffix = labels.slice(-size).join(".");
+    if (MULTI_LABEL_SUFFIXES.has(suffix) || S3_REGIONAL_SUFFIX.test(suffix)) return size;
+  }
+  return 1;
 }

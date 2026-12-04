@@ -124,10 +124,34 @@ describe("isFirstParty", () => {
       "firebaseapp.com",
       "onrender.com",
       "fly.dev",
+      "trycloudflare.com",
+      "ngrok-free.app",
+      "ngrok.io",
+      "loca.lt",
+      "gitlab.io",
+      "azurestaticapps.net",
+      "surge.sh",
+      "deno.dev",
+      "replit.app",
+      "webflow.io",
+      "framer.app",
+      "myshopify.com",
+      "blogspot.com",
+      "glitch.me",
+      "up.railway.app",
+      "s3.amazonaws.com",
+      "s3.eu-west-1.amazonaws.com",
+      "s3-website-us-east-1.amazonaws.com",
     ]) {
       assert.equal(isFirstParty(`https://other.${suffix}/x.js`, `https://mine.${suffix}`), false, suffix);
       assert.equal(isFirstParty(`https://cdn.mine.${suffix}/x.js`, `https://mine.${suffix}`), true, suffix);
     }
+  });
+
+  it("keeps a three-label suffix apart from its two-label parent", () => {
+    assert.equal(isFirstParty("https://x.up.railway.app/a.js", "https://y.up.railway.app"), false);
+    assert.equal(isFirstParty("https://a.s3.amazonaws.com/x", "https://b.s3.amazonaws.com"), false);
+    assert.equal(isFirstParty("https://api.example.com/x", "https://www.example.com"), true);
   });
 
   it("accepts origins listed in extraOrigins", () => {
