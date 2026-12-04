@@ -280,6 +280,8 @@ async function handleRoute(route, rules) {
   const strip = rules.strip && request.resourceType() === "document" && servesLocally(url);
   if (!merged && !strip) return route.continue().catch(() => {});
   // perf: a fulfilled response skips CDP throttling, so only documents are fetched (to see a redirect first).
+  // Known gap: a same-origin SUBRESOURCE that redirects to another origin carries auth.headers on that hop
+  // in perf runs (route.continue applies them to every hop); pre-fetching every subresource would distort timing.
   if (rules.realNetwork && !request.isNavigationRequest()) return route.continue({ headers: merged }).catch(() => {});
   try {
     // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
