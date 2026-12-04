@@ -147,7 +147,7 @@ function keyboardFindings({ keyboardReach: reach, withKeyboard: k }) {
   return out;
 }
 
-function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus }) {
+function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus, layerKind }) {
   const out = [];
   if (focus?.inLayer === false)
     out.push(finding("states/focus-not-in-dialog", "the modal dialog opened but focus stayed outside it"));
@@ -159,7 +159,16 @@ function escapeAndFocusFindings({ escapeCloses, escapeClosedCount = 0, focus }) 
         focus.trigger ? { target: focus.trigger } : {},
       ),
     );
-  if (escapeCloses === false) out.push(finding("states/escape-does-not-close", "Escape does not close the dialog"));
+  if (escapeCloses === false)
+    out.push(
+      finding(
+        "states/escape-does-not-close",
+        // A full-screen layer without dialog semantics is not called a dialog (it was just reported as lacking the role).
+        layerKind === "overlay"
+          ? "Escape does not close the overlay the steps opened"
+          : "Escape does not close the dialog",
+      ),
+    );
   if (escapeClosedCount > 1)
     out.push(
       finding(

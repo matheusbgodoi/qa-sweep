@@ -118,6 +118,15 @@ describe("stateFindings", () => {
     ]);
   });
 
+  it("names the layer by its kind when Escape does not close it", () => {
+    const message = (layerKind) =>
+      stateFindings({ ...base, measurement: layer, layerKind, escapeCloses: false }).find(
+        (f) => f.rule === "states/escape-does-not-close",
+      ).message;
+    assert.equal(message("dialog"), "Escape does not close the dialog");
+    assert.equal(message("overlay"), "Escape does not close the overlay the steps opened");
+  });
+
   it("does not flag below-the-fold controls on a regular page", () => {
     const measurement = {
       ...layer,
