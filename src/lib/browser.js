@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-
-import { safeOrigin } from "./urls.js";
+import { installDomHelpers } from "../probes/dom-helpers.js";
+import { listenForPageErrors } from "../signals/console.js";
+import { createAppFetch } from "./http.js";
+import { isFirstParty, isLoopbackOrPrivateHost, safeOrigin } from "./urls.js";
 
 export { joinUrl, routeSlug, safeOrigin } from "./urls.js";
 
@@ -47,21 +49,42 @@ export function installBrowsers(engines, { withDeps = false } = {}) {
 /**
  * Fails fast when nothing answers at the URL: otherwise every route × profile
  * becomes its own "connection refused" finding and the real cause is buried.
+ * Any HTTP answer counts. With `config`, the probe goes through the
+ * origin-scoped client (auth on the baseUrl origin only).
  *
  * @param {string} url
  * @param {typeof fetch} [fetchImpl]
+ * @param {Record<string, any>} [config]
  */
-export async function assertServerReachable(url, fetchImpl = fetch) {
+export async function assertServerReachable(url, fetchImpl = fetch, config = { baseUrl: url }) {
   try {
-    await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+    await createAppFetch(config, { fetchImpl })(url, { redirect: "manual", maxBodyBytes: 0 });
   } catch {
     throw new SetupError(`Nothing is answering at ${url}. Start the app first (production build), then rerun.`);
   }
 }
 
-async function launch(engine, engineName) {
+/** Chromium flags for classic scrollbars: they take layout space, like Windows/Linux desktops. */
+const CLASSIC_SCROLLBAR_OPTIONS = {
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+  args: ["--disable-features=OverlayScrollbar,OverlayScrollbars"],
+};
+
+/** Extra launch args for the test suite only (e.g. local-network flags); never set in production. */
+function testLaunchArgs() {
+  const value = process.env.QA_SWEEP_TEST_LAUNCH_ARGS;
+  return value ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+function launchOptions(engineName, classicScrollbars) {
+  const extra = engineName === "chromium" ? testLaunchArgs() : [];
+  if (engineName !== "chromium" || !classicScrollbars) return extra.length ? { args: extra } : {};
+  return { ...CLASSIC_SCROLLBAR_OPTIONS, args: [...CLASSIC_SCROLLBAR_OPTIONS.args, ...extra] };
+}
+
+async function launch(engine, engineName, options) {
   try {
-    return await engine.launch();
+    return await engine.launch(options);
   } catch (error) {
     if (/Executable doesn't exist/.test(String(error?.message)))
       throw new SetupError(
@@ -77,32 +100,60 @@ async function launch(engine, engineName) {
  * Long sweeps (dozens of contexts, hundreds of screenshots) eventually kill the
  * browser process. Without this, a 40-minute run dies at minute 30 and returns
  * nothing. Every caller asks for `get()` and always receives a live browser.
+ * Concurrent callers share one relaunch, and `close()` closes every browser
+ * ever launched.
  *
  * @param {"chromium"|"webkit"} engineName
+ * @param {{ run?: { provenance?: Record<string, any> }, classicScrollbars?: boolean }} [options]
+ *   run: records the browser version in `run.provenance.browsers`; classicScrollbars: Chromium only
+ *   (layout, states and a11y pass `config.classicScrollbars`; visual, perf, links, seo and security never do)
  */
-export async function createResilientBrowser(engineName) {
+export async function createResilientBrowser(engineName, { run, classicScrollbars = false } = {}) {
   const engine = loadPlaywright()[engineName];
   if (!engine) throw new Error(`Unknown engine: ${engineName}`);
-  let browser = await launch(engine, engineName);
+  const options = launchOptions(engineName, classicScrollbars);
+  const launched = new Set();
+  let launching = null;
+  const relaunch = () => {
+    launching ??= launch(engine, engineName, options)
+      .then((browser) => {
+        launched.add(browser);
+        if (run) {
+          run.provenance ??= {};
+          run.provenance.browsers = { ...run.provenance.browsers, [engineName]: browser.version() };
+        }
+        return browser;
+      })
+      .finally(() => {
+        launching = null;
+      });
+    return launching;
+  };
+  let browser = await relaunch();
   return {
     async get() {
-      if (!browser.isConnected()) browser = await launch(engine, engineName);
+      if (!browser.isConnected()) browser = await relaunch();
       return browser;
     },
     async close() {
-      await browser.close().catch(() => {});
+      await Promise.all([...launched].map((b) => b.close().catch(() => {})));
     },
   };
 }
 
 /**
  * Creates a context with the QA hygiene every run needs: auth, pre-seeded
- * storage, same-origin headers and the WebKit CSP fix.
+ * storage and cookies, same-origin headers, third-party blocking, a fixed
+ * clock / seeded Math.random when configured, the DOM helpers every probe
+ * uses, and the WebKit CSP fix.
+ *
+ * Origins aborted by `network.blockThirdParty` / `network.block` are collected
+ * in `context.__qaSweepBlocked` (a Set) for `row.blockedOrigins`.
  *
  * @param {import("playwright").Browser} browser
  * @param {Record<string, any>} contextOptions
  * @param {Record<string, any>} config
- * @param {{ intercept?: boolean }} [options] intercept=false keeps the HTTP cache intact (performance runs)
+ * @param {{ intercept?: boolean }} [options] intercept=false keeps the server's real CSP (header checks, performance)
  */
 export async function createQaContext(browser, contextOptions, config, { intercept = true } = {}) {
   const auth = config.auth ?? {};
@@ -115,12 +166,25 @@ export async function createQaContext(browser, contextOptions, config, { interce
     ...(auth.httpCredentials ? { httpCredentials: { ...auth.httpCredentials, origin } } : {}),
   });
 
-  const headers = auth.headers ?? {};
-  const strip = intercept && config.stripUpgradeInsecureRequests;
-  const addHeaders = Object.keys(headers).length > 0;
-  if (strip || addHeaders)
-    await context.route("**/*", (route) => handleRoute(route, { origin, headers, strip, addHeaders }));
+  const blocked = new Set();
+  context.__qaSweepBlocked = blocked;
+  const rules = {
+    origin,
+    headers: Object.keys(auth.headers ?? {}).length ? auth.headers : null,
+    strip: Boolean(intercept && config.stripUpgradeInsecureRequests),
+    shouldBlock: blockPredicate(config),
+    blocked,
+  };
+  if (rules.strip || rules.headers || rules.shouldBlock)
+    await context.route("**/*", (route) => handleRoute(route, rules));
 
+  await context.addInitScript(installDomHelpers);
+  await seedContext(context, config, origin);
+  return context;
+}
+
+/** localStorage, cookies, fixed clock and seeded Math.random. */
+async function seedContext(context, config, origin) {
   const entries = Object.entries(config.localStorage ?? {});
   if (entries.length) {
     await context.addInitScript((pairs) => {
@@ -131,18 +195,61 @@ export async function createQaContext(browser, contextOptions, config, { interce
       }
     }, entries);
   }
-  return context;
+  const cookies = config.cookies ?? [];
+  // url form: a host-only cookie of the baseUrl origin, never a domain wildcard.
+  if (cookies.length && origin)
+    await context.addCookies(cookies.map((c) => ({ name: c.name, value: c.value, url: `${origin}${c.path ?? "/"}` })));
+  if (config.clock) await context.clock.setFixedTime(new Date(config.clock));
+  if (config.seedRandom !== null && config.seedRandom !== undefined)
+    await context.addInitScript(installSeededRandom, config.seedRandom);
+}
+
+/** Replaces Math.random with mulberry32(seed): the same sequence on every load. Runs in the page. */
+function installSeededRandom(seed) {
+  let state = seed >>> 0;
+  Math.random = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** null when nothing is blocked; else (url) → true for requests to abort. */
+function blockPredicate(config) {
+  const network = config.network ?? {};
+  const patterns = (network.block ?? []).map((pattern) => new RegExp(pattern));
+  const thirdParty = Boolean(network.blockThirdParty);
+  if (!thirdParty && patterns.length === 0) return null;
+  return (url) => {
+    if (!/^https?:/.test(url)) return false;
+    if (patterns.some((re) => re.test(url))) return true;
+    return thirdParty && !isFirstParty(url, config.baseUrl, network.allowOrigins ?? []);
+  };
 }
 
 /**
  * One handler for every request:
- * - auth headers go ONLY to the app's own origin, never to analytics or CDNs;
- * - documents lose `upgrade-insecure-requests` (see stripUpgradeInsecureRequests).
+ * - blocked requests are aborted and their origin recorded;
+ * - auth headers go ONLY to the app's own origin, never to analytics or CDNs.
+ *   Such requests are fetched here without following redirects and handed back
+ *   to the browser, so a redirect to another origin is a NEW request that
+ *   re-enters this handler and carries no headers (D49);
+ * - documents served over http on a loopback/private host lose
+ *   `upgrade-insecure-requests` (see stripUpgradeInsecureRequests).
  */
-async function handleRoute(route, { origin, headers, strip, addHeaders }) {
+async function handleRoute(route, rules) {
   const request = route.request();
-  const merged = addHeaders && safeOrigin(request.url()) === origin ? { ...request.headers(), ...headers } : undefined;
-  if (!strip || request.resourceType() !== "document") return route.continue(merged ? { headers: merged } : undefined);
+  const url = request.url();
+  if (rules.shouldBlock?.(url)) {
+    const blockedOrigin = safeOrigin(url);
+    if (blockedOrigin) rules.blocked.add(blockedOrigin);
+    return route.abort("blockedbyclient").catch(() => {});
+  }
+  const merged = rules.headers && safeOrigin(url) === rules.origin ? { ...request.headers(), ...rules.headers } : null;
+  const strip = rules.strip && request.resourceType() === "document" && servesLocally(url);
+  if (!merged && !strip) return route.continue().catch(() => {});
   try {
     // maxRedirects: 0 hands 3xx responses back to the browser, so it follows
     // them itself and page.url() still reveals the redirect. Following them
@@ -150,10 +257,21 @@ async function handleRoute(route, { origin, headers, strip, addHeaders }) {
     const response = await route.fetch({ maxRedirects: 0, ...(merged ? { headers: merged } : {}) });
     const responseHeaders = { ...response.headers() };
     const csp = responseHeaders["content-security-policy"];
-    if (csp) responseHeaders["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
+    if (strip && csp) responseHeaders["content-security-policy"] = removeCspDirective(csp, "upgrade-insecure-requests");
     await route.fulfill({ response, headers: responseHeaders });
   } catch {
-    await route.continue(merged ? { headers: merged } : undefined).catch(() => {});
+    // Never retry with the auth headers: continuing would let the browser follow a redirect with them.
+    await route.continue().catch(() => {});
+  }
+}
+
+/** http: on localhost or a private network: where WebKit's upgrade to https breaks every asset. */
+function servesLocally(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" && isLoopbackOrPrivateHost(parsed.hostname);
+  } catch {
+    return false;
   }
 }
 
@@ -169,7 +287,7 @@ async function handleRoute(route, { origin, headers, strip, addHeaders }) {
  */
 export async function stripUpgradeInsecureRequests(context) {
   await context.route("**/*", (route) =>
-    handleRoute(route, { origin: null, headers: {}, strip: true, addHeaders: false }),
+    handleRoute(route, { origin: null, headers: null, strip: true, shouldBlock: null, blocked: new Set() }),
   );
 }
 
@@ -180,19 +298,38 @@ export async function stripUpgradeInsecureRequests(context) {
  * @param {T[]} items
  * @param {number} limit
  * @param {(item: T, index: number) => Promise<R>} task
+ * @param {{ onProgress?: (done: number, total: number) => void }} [options] called after each task
  * @returns {Promise<R[]>}
  */
-export async function mapPool(items, limit, task) {
+export async function mapPool(items, limit, task, { onProgress } = {}) {
   const results = new Array(items.length);
   let next = 0;
+  let done = 0;
   const worker = async () => {
     while (next < items.length) {
       const index = next++;
       results[index] = await task(items[index], index);
+      onProgress?.(++done, items.length);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   return results;
+}
+
+/**
+ * Progress lines for long sweeps: `   [12/80] layout · chromium`, about twenty
+ * times per sweep and always on the last item.
+ *
+ * @param {(line: string) => void} log
+ * @param {string} label e.g. "layout · chromium"
+ * @param {number} total
+ * @returns {(done: number) => void}
+ */
+export function progressLogger(log, label, total) {
+  const every = Math.max(1, Math.round(total / 20));
+  return (done) => {
+    if (done === total || done % every === 0) log(`   [${done}/${total}] ${label}`);
+  };
 }
 
 /**
@@ -213,20 +350,25 @@ export function removeCspDirective(csp, directive) {
  * @param {import("playwright").Page} page
  * @param {string} url
  * @param {{ navigationTimeoutMs: number, networkIdleTimeoutMs: number, settleMs: number }} config
+ * @returns {Promise<import("playwright").Response | null>} the main-frame document response
  */
 export async function gotoAndSettle(page, url, config) {
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: config.navigationTimeoutMs });
+  const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: config.navigationTimeoutMs });
   if (config.networkIdleTimeoutMs > 0)
     await page.waitForLoadState("networkidle", { timeout: config.networkIdleTimeoutMs }).catch(() => {});
   await page.waitForTimeout(config.settleMs);
+  return response;
 }
 
-/** @param {import("playwright").Page} page */
+/**
+ * Console errors and uncaught exceptions as a live array of strings. Kept for
+ * API compatibility; checks use the console page signal (src/signals/console.js).
+ *
+ * @param {import("playwright").Page} page
+ * @returns {string[]}
+ */
 export function collectPageErrors(page) {
   const errors = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text().slice(0, 200));
-  });
-  page.on("pageerror", (error) => errors.push(`pageerror: ${String(error).slice(0, 200)}`));
+  listenForPageErrors(page, (entry) => errors.push(entry.text));
   return errors;
 }

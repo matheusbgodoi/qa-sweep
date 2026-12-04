@@ -1,4 +1,5 @@
 import { createResilientBrowser, playwrightInfo, SetupError } from "../lib/browser.js";
+import { createAppFetch } from "../lib/http.js";
 
 /**
  * Checks that Playwright and the browser binaries are present, and that the
@@ -39,7 +40,11 @@ export async function runDoctor(config, { log = console.log, fetchImpl = fetch }
   }
 
   try {
-    const response = await fetchImpl(config.baseUrl, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+    const response = await createAppFetch(config, { fetchImpl })(config.baseUrl, {
+      redirect: "manual",
+      timeoutMs: 5000,
+      maxBodyBytes: 0,
+    });
     log(`✓ ${config.baseUrl} answered ${response.status}`);
   } catch {
     problems++;

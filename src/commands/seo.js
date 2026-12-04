@@ -1,6 +1,7 @@
 import { assertServerReachable, createResilientBrowser, joinUrl } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { loadDocument } from "../lib/document.js";
+import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 
@@ -14,7 +15,7 @@ import { finding } from "../lib/rules.js";
  */
 export function runSeo(config, { fetchImpl = fetch, ...io } = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetchImpl, config);
     const routes = config.seo.routes ?? config.routes;
     log(`→ seo · ${routes.length} route(s)`);
     const browser = await createResilientBrowser("chromium");
@@ -44,7 +45,7 @@ export function runSeo(config, { fetchImpl = fetch, ...io } = {}) {
     rows.push({
       heading: "site: robots.txt and sitemap.xml",
       route: "/robots.txt",
-      findings: await siteFindings(config, fetchImpl),
+      findings: await siteFindings(config, createAppFetch(config, { fetchImpl })),
     });
     recordSection(run, { command: "seo", name: "seo", title: "SEO and metadata", rows }, log);
   });
@@ -138,11 +139,11 @@ export function seoFindings(m, headers, options) {
   return out;
 }
 
-async function siteFindings(config, fetchImpl) {
+async function siteFindings(config, appFetch) {
   const out = [];
   const get = async (path) => {
     try {
-      const response = await fetchImpl(joinUrl(config.baseUrl, path), { signal: AbortSignal.timeout(10000) });
+      const response = await appFetch(joinUrl(config.baseUrl, path));
       return { status: response.status, text: response.ok ? await response.text() : "" };
     } catch {
       return { status: 0, text: "" };

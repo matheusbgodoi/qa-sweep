@@ -24,8 +24,44 @@ export const CHROMIUM_PROFILES = [
   { name: "desktop-1080p", width: 1920, height: 1080, dpr: 1, touch: false },
 ];
 
-/** Playwright device descriptor names. Missing names are skipped with a warning. */
-export const WEBKIT_DEVICES = ["iPhone SE", "iPhone 15", "iPhone 15 Pro Max", "iPad Mini", "iPad Pro 11"];
+/**
+ * Viewports real users have that the default list misses: Windows display
+ * scaling (125 %, 150 %), short laptops, a 1024 tablet, iPad Pro landscape,
+ * ultrawide and a phone in landscape. Added by `profileSet: "extended"`.
+ *
+ * @type {ViewportProfile[]}
+ */
+export const EXTENDED_CHROMIUM_PROFILES = [
+  { name: "windows-125", width: 1536, height: 730, dpr: 1.25, touch: false },
+  { name: "windows-150", width: 1280, height: 580, dpr: 1.5, touch: false },
+  { name: "laptop-short", width: 1093, height: 520, dpr: 1.25, touch: false },
+  { name: "tablet-1024", width: 1024, height: 768, dpr: 2, touch: true },
+  { name: "ipad-pro-12.9-landscape", width: 1366, height: 1024, dpr: 2, touch: true },
+  { name: "ultrawide", width: 3440, height: 1300, dpr: 1, touch: false },
+  { name: "phone-landscape-844", width: 844, height: 390, dpr: 3, touch: true },
+];
+
+/**
+ * A WebKit profile: a Playwright device descriptor name, or a viewport whose
+ * `device` descriptor (when given) provides the user agent, isMobile and hasTouch.
+ *
+ * @typedef {string | (ViewportProfile & { device?: string })} WebkitProfile
+ */
+
+/**
+ * Playwright device descriptor names (missing names are skipped with a
+ * warning) plus a desktop Safari viewport.
+ *
+ * @type {WebkitProfile[]}
+ */
+export const WEBKIT_DEVICES = [
+  "iPhone SE",
+  "iPhone 15",
+  "iPhone 15 Pro Max",
+  "iPad Mini",
+  "iPad Pro 11",
+  { name: "desktop-safari-1440", width: 1440, height: 900, dpr: 2, touch: false, device: "Desktop Safari" },
+];
 
 /**
  * Interaction-state profiles: the narrowest phone a product usually promises,
@@ -81,14 +117,21 @@ export function withOrientation(profiles, orientation = "portrait") {
 }
 
 /**
- * WebKit devices in landscape use Playwright's own "<device> landscape" descriptors.
+ * WebKit devices in landscape use Playwright's own "<device> landscape"
+ * descriptors; viewport objects swap width and height when touch.
  *
- * @param {string[]} names
+ * @param {WebkitProfile[]} names
  * @param {"portrait"|"landscape"|"both"} orientation
+ * @returns {WebkitProfile[]}
  */
 export function deviceNamesWithOrientation(names, orientation = "portrait") {
   if (orientation === "portrait") return names;
-  return names.flatMap((n) => (orientation === "both" ? [n, `${n} landscape`] : [`${n} landscape`]));
+  const landscape = (entry) =>
+    typeof entry === "string" ? `${entry} landscape` : withOrientation([entry], "landscape")[0];
+  return names.flatMap((entry) => {
+    if (typeof entry !== "string" && !entry.touch) return [entry];
+    return orientation === "both" ? [entry, landscape(entry)] : [landscape(entry)];
+  });
 }
 
 /**
@@ -96,25 +139,24 @@ export function deviceNamesWithOrientation(names, orientation = "portrait") {
  *
  * @param {"chromium"|"webkit"} engine
  * @param {Record<string, any>} devices Playwright's `devices` map.
- * @param {{ chromium?: ViewportProfile[], webkit?: string[], orientation?: "portrait"|"landscape"|"both" }} [overrides]
+ * @param {{ chromium?: ViewportProfile[], webkit?: WebkitProfile[], orientation?: "portrait"|"landscape"|"both",
+ *   profileSet?: "default"|"extended" }} [overrides] extended appends EXTENDED_CHROMIUM_PROFILES (Chromium)
  * @returns {{ profiles: Array<{ name: string, touch: boolean, width: number, contextOptions: Record<string, any> }>, missing: string[] }}
  */
 export function resolveProfiles(engine, devices, overrides = {}) {
   const orientation = overrides.orientation ?? "portrait";
   if (engine === "webkit") {
-    const names = deviceNamesWithOrientation(overrides.webkit ?? WEBKIT_DEVICES, orientation);
-    const missing = names.filter((name) => !devices[name]);
-    const profiles = names
-      .filter((name) => devices[name])
-      .map((name) => ({
-        name,
-        touch: Boolean(devices[name].hasTouch),
-        width: devices[name].viewport.width,
-        contextOptions: { ...devices[name] },
-      }));
+    const entries = deviceNamesWithOrientation(overrides.webkit ?? WEBKIT_DEVICES, orientation);
+    const descriptorOf = (entry) => (typeof entry === "string" ? entry : entry.device);
+    const missing = entries.map(descriptorOf).filter((name) => name && !devices[name]);
+    const profiles = entries
+      .filter((entry) => !descriptorOf(entry) || devices[descriptorOf(entry)])
+      .map((entry) => webkitProfile(entry, devices));
     return { profiles, missing };
   }
-  const viewports = withOrientation(overrides.chromium ?? CHROMIUM_PROFILES, orientation);
+  const base = overrides.chromium ?? CHROMIUM_PROFILES;
+  const all = overrides.profileSet === "extended" ? [...base, ...EXTENDED_CHROMIUM_PROFILES] : base;
+  const viewports = withOrientation(all, orientation);
   return {
     profiles: viewports.map((p) => ({
       name: p.name,
@@ -124,6 +166,29 @@ export function resolveProfiles(engine, devices, overrides = {}) {
     })),
     missing: [],
   };
+}
+
+function webkitProfile(entry, devices) {
+  if (typeof entry === "string") {
+    const descriptor = devices[entry];
+    return {
+      name: entry,
+      touch: Boolean(descriptor.hasTouch),
+      width: descriptor.viewport.width,
+      contextOptions: { ...descriptor },
+    };
+  }
+  const descriptor = entry.device ? devices[entry.device] : null;
+  const contextOptions = descriptor
+    ? { ...descriptor, viewport: { width: entry.width, height: entry.height }, deviceScaleFactor: entry.dpr }
+    : {
+        viewport: { width: entry.width, height: entry.height },
+        deviceScaleFactor: entry.dpr,
+        isMobile: entry.touch,
+        hasTouch: entry.touch,
+      };
+  if (descriptor?.screen) contextOptions.screen = { width: entry.width, height: entry.height };
+  return { name: entry.name, touch: Boolean(contextOptions.hasTouch), width: entry.width, contextOptions };
 }
 
 /**

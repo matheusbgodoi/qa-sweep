@@ -1,6 +1,7 @@
 import { joinUrl } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { redirectFindings } from "../lib/findings.js";
+import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 
@@ -18,13 +19,13 @@ export function runRedirects(config, { fetchImpl = fetch, ...io } = {}) {
       return;
     }
     log(`→ redirects · ${config.redirects.length} rule(s)`);
-    const headers = config.auth?.headers ?? {};
+    const appFetch = createAppFetch(config, { fetchImpl });
     const rows = [];
     for (const rule of config.redirects) {
       let findings;
       let actual = null;
       try {
-        const response = await fetchImpl(joinUrl(config.baseUrl, rule.path), { redirect: "manual", headers });
+        const response = await appFetch(joinUrl(config.baseUrl, rule.path), { redirect: "manual", maxBodyBytes: 0 });
         actual = { status: response.status, location: response.headers.get("location") };
         findings = redirectFindings(actual, rule, config.baseUrl);
       } catch (error) {

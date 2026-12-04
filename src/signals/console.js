@@ -1,0 +1,82 @@
+/**
+ * Console signal: console errors and uncaught exceptions, split by who logged
+ * them. First-party → page/console-error; a script from another site →
+ * page/third-party-console-error at `console.thirdParty` (or dropped when "off").
+ */
+import { consoleFinding } from "../lib/findings/page.js";
+import { isFirstParty } from "../lib/urls.js";
+
+const MAX_TEXT = 200;
+
+/**
+ * Calls `onError({ text, url })` for every console error and uncaught
+ * exception; `url` is the script (or failed resource) that produced it, "" when unknown.
+ *
+ * @param {import("playwright").Page} page
+ * @param {(entry: { text: string, url: string }) => void} onError
+ */
+export function listenForPageErrors(page, onError) {
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const url = message.location()?.url ?? "";
+    const text = message.text();
+    // Chromium's "Failed to load resource" line does not say which resource.
+    const withUrl = /^Failed to load resource/.test(text) && url ? `${text} (${url})` : text;
+    onError({ text: withUrl.slice(0, MAX_TEXT), url });
+  });
+  page.on("pageerror", (error) => {
+    onError({ text: `pageerror: ${String(error).slice(0, MAX_TEXT)}`, url: scriptUrlOf(error) });
+  });
+}
+
+/** The first http(s) URL in an error's stack: the script that threw. */
+function scriptUrlOf(error) {
+  const match = /(https?:\/\/[^\s)]+?)(?::\d+){1,2}\)?(\s|$)/m.exec(String(error?.stack ?? ""));
+  return match ? match[1] : "";
+}
+
+/**
+ * Splits console entries into first-party and third-party texts, dropping
+ * `console.ignore` matches. Entries without a URL (inline scripts, the page
+ * itself) are first-party. Pure.
+ *
+ * @param {Array<{ text: string, url: string }>} entries
+ * @param {{ baseUrl: string, ignore?: string[], firstPartyOrigins?: string[] }} options
+ */
+export function classifyConsoleErrors(entries, { baseUrl, ignore = [], firstPartyOrigins = [] }) {
+  const patterns = ignore.map((pattern) => new RegExp(pattern));
+  const firstParty = [];
+  const thirdParty = [];
+  for (const entry of entries) {
+    if (patterns.some((re) => re.test(entry.text))) continue;
+    const ours = !entry.url || !/^https?:/.test(entry.url) || isFirstParty(entry.url, baseUrl, firstPartyOrigins);
+    (ours ? firstParty : thirdParty).push(entry.text);
+  }
+  return { firstParty, thirdParty };
+}
+
+/** @type {import("./index.js").PageSignal} */
+export const consoleSignal = {
+  name: "console",
+  enabled: () => true,
+  async attach(page, ctx) {
+    const entries = [];
+    listenForPageErrors(page, (entry) => entries.push(entry));
+    return {
+      async collect() {
+        const { config } = ctx;
+        const { firstParty, thirdParty } = classifyConsoleErrors(entries, {
+          baseUrl: ctx.baseUrl,
+          ignore: config.console?.ignore ?? [],
+          firstPartyOrigins: [...(config.network?.allowOrigins ?? []), ...(config.security?.firstPartyOrigins ?? [])],
+        });
+        const findings = [];
+        if (firstParty.length) findings.push(consoleFinding(firstParty));
+        const thirdPartySeverity = config.console?.thirdParty ?? "info";
+        if (thirdParty.length && thirdPartySeverity !== "off")
+          findings.push(consoleFinding(thirdParty, { thirdParty: true, severity: thirdPartySeverity }));
+        return findings;
+      },
+    };
+  },
+};

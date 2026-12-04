@@ -1,6 +1,7 @@
 import { assertServerReachable, createResilientBrowser, joinUrl, safeOrigin } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { loadDocument } from "../lib/document.js";
+import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 
@@ -17,7 +18,8 @@ const SESSION_COOKIE = /sess|auth|token|sid|jwt|login/i;
  */
 export function runSecurity(config, { fetchImpl = fetch, ...io } = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
+    await assertServerReachable(config.baseUrl, fetchImpl, config);
+    const appFetch = createAppFetch(config, { fetchImpl });
     const routes = config.security.routes ?? config.routes;
     log(`→ security · ${routes.length} route(s)`);
     const browser = await createResilientBrowser("chromium");
@@ -32,7 +34,7 @@ export function runSecurity(config, { fetchImpl = fetch, ...io } = {}) {
           findings = [
             ...headerFindings(doc.headers, doc.finalUrl.startsWith("https:")),
             ...cookieFindings(doc.cookies, doc.finalUrl.startsWith("https:")),
-            ...(await sourceMapFindings(doc.scripts, config, fetchImpl, checkedMaps)),
+            ...(await sourceMapFindings(doc.scripts, config, appFetch, checkedMaps)),
           ];
         } catch (error) {
           findings = [finding("run/failed", String(error).split("\n")[0].slice(0, 200))];
@@ -89,17 +91,14 @@ export function cookieFindings(cookies, https) {
   return out;
 }
 
-async function sourceMapFindings(scripts, config, fetchImpl, checked) {
+async function sourceMapFindings(scripts, config, appFetch, checked) {
   const origin = safeOrigin(config.baseUrl);
   const candidates = scripts.filter((src) => safeOrigin(src) === origin && !checked.has(src)).slice(0, 5);
   const out = [];
   for (const src of candidates) {
     checked.add(src);
     try {
-      const response = await fetchImpl(`${src.split("?")[0]}.map`, {
-        method: "GET",
-        signal: AbortSignal.timeout(5000),
-      });
+      const response = await appFetch(`${src.split("?")[0]}.map`, { timeoutMs: 5000 });
       const body = response.ok ? await response.text() : "";
       if (response.ok && /"mappings"\s*:/.test(body))
         out.push(finding("security/source-map", `source map is public: ${src.split("?")[0]}.map`, { target: src }));

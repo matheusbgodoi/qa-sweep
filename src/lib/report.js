@@ -224,7 +224,7 @@ function resolvedFindings(command, rows, baseline, baseUrl) {
   for (const row of rows) {
     const key = rowKey(command, row);
     const before = baseline.rows.get(key);
-    if (!before || before.status !== "audited" || rowStatus(row) !== "audited") continue;
+    if (before?.status !== "audited" || rowStatus(row) !== "audited") continue;
     const now = new Set(row.findings.map((f) => fingerprint(command, row, f, baseUrl)));
     for (const { print, ...f } of before.findings) if (!now.has(print)) out.push(f);
   }

@@ -8,6 +8,7 @@ import {
   safeOrigin,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
+import { createAppFetch } from "../lib/http.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 
@@ -22,10 +23,11 @@ const SKIPPED_SCHEMES = /^(mailto|tel|sms|javascript|data|blob|about|chrome|file
  */
 export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
   return runCheck(config, io, async (run, log) => {
-    await assertServerReachable(config.baseUrl);
-    const crawl = await crawlSite(config, { log, fetchImpl });
+    await assertServerReachable(config.baseUrl, fetchImpl, config);
+    const appFetch = createAppFetch(config, { fetchImpl });
+    const crawl = await crawlSite(config, { log, appFetch });
     log(`   ${crawl.pages.length} page(s) crawled · ${crawl.links.size} distinct link(s) to check`);
-    const status = await checkLinks([...crawl.links.keys()], config, fetchImpl);
+    const status = await checkLinks([...crawl.links.keys()], config, appFetch);
 
     const rows = crawl.pages.map((page) => {
       const findings = [];
@@ -55,8 +57,8 @@ export function runLinks(config, { fetchImpl = fetch, ...io } = {}) {
  * @param {{ log?: (line: string) => void, write?: string, fetchImpl?: typeof fetch }} [io]
  */
 export async function runDiscover(config, { log = console.log, write, fetchImpl = fetch } = {}) {
-  await assertServerReachable(config.baseUrl);
-  const crawl = await crawlSite(config, { log, fetchImpl, collectOnly: true });
+  await assertServerReachable(config.baseUrl, fetchImpl, config);
+  const crawl = await crawlSite(config, { log, appFetch: createAppFetch(config, { fetchImpl }), collectOnly: true });
   const routes = [...new Set(crawl.pages.filter((p) => !p.failure).map((p) => p.path))].sort();
   log(JSON.stringify(routes, null, 2));
   if (write) {
@@ -70,13 +72,13 @@ export async function runDiscover(config, { log = console.log, write, fetchImpl 
  * Breadth-first crawl from the configured routes (plus sitemap URLs), limited
  * to the baseUrl origin and `links.maxPages`.
  */
-export async function crawlSite(config, { log, fetchImpl, collectOnly = false }) {
+export async function crawlSite(config, { log, appFetch, collectOnly = false }) {
   const origin = safeOrigin(config.baseUrl);
   const ignore = config.links.ignore.map((pattern) => new RegExp(pattern));
   const isIgnored = (url) => ignore.some((re) => re.test(url));
   const seeds = [...config.routes];
   if (config.links.sitemap) {
-    const fromSitemap = await readSitemap(config.baseUrl, fetchImpl, config.links.timeoutMs);
+    const fromSitemap = await readSitemap(config.baseUrl, appFetch, config.links.timeoutMs);
     if (fromSitemap.length) log(`   sitemap.xml: ${fromSitemap.length} URL(s)`);
     seeds.push(...fromSitemap);
   }
@@ -168,26 +170,24 @@ export function normalizeHref(href) {
  * HEAD first; GET when the server does not support HEAD (405/501) or forbids
  * it; one retry honouring Retry-After on 429.
  */
-async function checkLinks(urls, config, fetchImpl) {
+async function checkLinks(urls, config, appFetch) {
   const results = new Map();
   await mapPool(urls, config.links.concurrency, async (url) => {
-    results.set(url, await probe(url, config, fetchImpl));
+    results.set(url, await probe(url, config, appFetch));
   });
   return results;
 }
 
-async function probe(url, config, fetchImpl, attempt = 0) {
-  const sameOrigin = safeOrigin(url) === safeOrigin(config.baseUrl);
-  const headers = sameOrigin ? (config.auth?.headers ?? {}) : {};
-  const request = (method) =>
-    fetchImpl(url, { method, redirect: "follow", headers, signal: AbortSignal.timeout(config.links.timeoutMs) });
+/** Auth is added by appFetch for the baseUrl origin only, and re-checked on every redirect hop. */
+async function probe(url, config, appFetch, attempt = 0) {
+  const request = (method) => appFetch(url, { method, timeoutMs: config.links.timeoutMs, maxBodyBytes: 0 });
   try {
     let response = await request("HEAD");
     if ([403, 405, 501].includes(response.status)) response = await request("GET");
     if (response.status === 429 && attempt === 0) {
       const wait = Math.min(10, Number(response.headers.get("retry-after")) || 2);
       await new Promise((resolve) => setTimeout(resolve, wait * 1000));
-      return probe(url, config, fetchImpl, 1);
+      return probe(url, config, appFetch, 1);
     }
     return { ok: response.status < 400, status: response.status };
   } catch (error) {
@@ -195,11 +195,18 @@ async function probe(url, config, fetchImpl, attempt = 0) {
   }
 }
 
-/** Reads /sitemap.xml (and one level of sitemap index), returning same-origin paths. */
-export async function readSitemap(baseUrl, fetchImpl = fetch, timeoutMs = 10000) {
+/**
+ * Reads /sitemap.xml (and one level of sitemap index), returning same-origin paths.
+ *
+ * @param {string} baseUrl
+ * @param {(url: string, init?: { timeoutMs?: number }) => Promise<{ ok: boolean, text(): Promise<string> }>} appFetch
+ *   from createAppFetch (so a preview behind auth can be read)
+ * @param {number} [timeoutMs]
+ */
+export async function readSitemap(baseUrl, appFetch, timeoutMs = 10000) {
   const read = async (url) => {
     try {
-      const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+      const response = await appFetch(url, { timeoutMs });
       if (!response.ok) return [];
       return [...(await response.text()).matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => decodeXml(m[1]));
     } catch {
