@@ -31,7 +31,7 @@ export default async function foundationRoutes(req, res, url, ctx) {
   if (path.startsWith("/foundation/count/")) {
     const key = `${req.method} ${path.slice("/foundation/count".length)}${url.search}`;
     hits[key] = (hits[key] ?? 0) + 1;
-    return countedRoute(req, res, url, hits[key]);
+    return countedRoute(res, url, hits[key]);
   }
   if (path.startsWith("/foundation/alt/")) {
     altSeen.push({ path: path + url.search, secret: req.headers["x-secret"] ?? null, host: req.headers.host });
@@ -134,7 +134,7 @@ export default async function foundationRoutes(req, res, url, ctx) {
  * link), then to /count/used. /count/form posts to /count/submit, which
  * answers 303 → /count/done (post/redirect/get).
  */
-function countedRoute(req, res, url, hit) {
+function countedRoute(res, url, hit) {
   const path = url.pathname.slice("/foundation/count".length);
   if (path === "/once") {
     res.writeHead(302, { location: hit === 1 ? "/foundation/count/ok" : "/foundation/count/used" });
