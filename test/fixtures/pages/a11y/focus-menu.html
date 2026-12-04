@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus-driven menu</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  ul { list-style: none; padding: 0; margin: 4px 0; }
+</style></head>
+<body><main>
+  <h1>Navigation with a focus-driven submenu</h1>
+  <nav aria-label="Main">
+    <a href="#top">Top</a>
+    <div class="menu" id="menu">
+      <button type="button" aria-expanded="false" id="products">Products</button>
+      <ul id="sub" hidden>
+        <li><a href="#s1">Sub one</a></li>
+        <li><a href="#s2">Sub two</a></li>
+        <li><a href="#s3">Sub three</a></li>
+        <li><a href="#s4">Sub four</a></li>
+      </ul>
+    </div>
+    <a href="#after">After one</a>
+  </nav>
+</main>
+<script>
+  // Test seam: counts focusin/focusout per element so a test can prove the walk fired no extra ones.
+  window.__focusEvents = { in: {}, out: {} };
+  const name = (el) => el?.textContent?.trim() || "?";
+  document.addEventListener("focusin", (e) => { const k = name(e.target); window.__focusEvents.in[k] = (window.__focusEvents.in[k] || 0) + 1; });
+  document.addEventListener("focusout", (e) => { const k = name(e.target); window.__focusEvents.out[k] = (window.__focusEvents.out[k] || 0) + 1; });
+  const menu = document.getElementById("menu");
+  const sub = document.getElementById("sub");
+  const button = document.getElementById("products");
+  menu.addEventListener("focusin", () => { sub.hidden = false; button.setAttribute("aria-expanded", "true"); });
+  menu.addEventListener("focusout", (e) => {
+    if (menu.contains(e.relatedTarget)) return;
+    sub.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  });
+</script></body></html>

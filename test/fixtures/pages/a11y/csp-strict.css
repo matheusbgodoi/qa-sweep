@@ -1,0 +1,27 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    16px / 1.4 system-ui,
+    sans-serif;
+  color: #111;
+  background: #fff;
+}
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 16px;
+}
+a:focus-visible {
+  outline: 3px solid #1a5fb4;
+  outline-offset: 2px;
+}
+/* 3 lines of line-height 1 fit exactly; WCAG spacing (line-height 1.5) needs 4.5em. */
+.tight {
+  line-height: 1;
+  height: 3em;
+  overflow: hidden;
+  width: 300px;
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hostile page</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  input { font-size: 16px; min-height: 44px; }
+</style></head>
+<body><main>
+  <h1>A page that breaks every in-page probe</h1>
+  <p><a href="#one">Link</a></p>
+  <label for="dup">Name</label> <input id="dup" type="text"> <input id="dup" type="text" aria-label="Name again">
+  <section aria-roledescription="carousel" aria-label="Slides"><p>Slide</p></section>
+</main>
+<script>
+  // Test seam: the probes run in the page's main world, so overriding these makes each of them throw.
+  window.getComputedStyle = () => { throw new Error("getComputedStyle sabotaged by the fixture"); };
+  document.getAnimations = () => { throw new Error("getAnimations sabotaged by the fixture"); };
+</script></body></html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login with twin forms</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .desktop { display: none; }
+  input { font-size: 16px; min-height: 44px; }
+</style></head>
+<body><main>
+  <h1>Sign in</h1>
+  <form class="desktop" aria-label="Sign in (desktop)">
+    <label for="login-email">Email</label> <input id="login-email" type="email">
+  </form>
+  <form class="mobile" aria-label="Sign in (mobile)">
+    <label for="login-email">Email</label> <input id="login-email" type="email">
+    <button type="submit">Sign in</button>
+  </form>
+</main></body></html>

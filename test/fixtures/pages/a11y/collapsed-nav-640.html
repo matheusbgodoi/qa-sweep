@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigation that collapses</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .burger { display: none; }
+  .burger:focus, .burger:focus-visible { outline: none; }
+  @media (max-width: 900px) {
+    .links { display: none; }
+    .burger { display: inline-block; border: 1px solid #333; background: #eee; }
+  }
+</style></head>
+<body><main>
+  <h1>Collapsing navigation</h1>
+  <nav aria-label="Main">
+    <button type="button" class="burger" aria-label="Menu">☰</button>
+    <span class="links"><a href="#home">Home</a> <a href="#pricing">Pricing</a> <a href="#contact">Contact</a></span>
+  </nav>
+  <p>Content.</p>
+</main></body></html>

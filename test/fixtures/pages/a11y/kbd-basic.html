@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link, button, input</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  input { font-size: 16px; min-height: 44px; }
+</style></head>
+<body><main>
+  <h1>Three kinds of focus stop</h1>
+  <p><a href="#one">Link one</a></p>
+  <p><button type="button">Button one</button></p>
+  <p><label for="field">Field</label> <input id="field" type="text"></p>
+</main></body></html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clickable divs</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .tile { cursor: pointer; width: 200px; height: 48px; margin: 8px 0; padding: 12px; border: 1px solid #666; }
+</style></head>
+<body><main>
+  <h1>Clickable tiles</h1>
+  <div class="tile" id="listener">Open with a listener</div>
+  <div class="tile" id="inline" onclick="void 0">Open with onclick</div>
+  <div class="tile" id="react">Open with React</div>
+  <div class="tile" id="card"><a href="#details">A card that contains a link</a></div>
+  <div class="tile" id="decor">Pointer cursor without any handler</div>
+  <button type="button" class="tile" id="real">A real button</button>
+</main>
+<script>
+  document.getElementById("listener").addEventListener("click", () => {});
+  // Test seam: what React 17+ leaves on a host element (listeners live on the root container).
+  document.getElementById("react")["__reactProps$qa1"] = { onClick() {}, children: "Open with React" };
+</script></body></html>

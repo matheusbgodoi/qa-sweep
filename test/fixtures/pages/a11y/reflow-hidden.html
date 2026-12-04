@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow hidden by overflow-x</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  html, body { overflow-x: hidden; }
+  main { max-width: none; }
+  .wide { width: 700px; }
+</style></head>
+<body><main>
+  <h1>Clipped wide content</h1>
+  <p class="wide">This 700px paragraph is cut off at 320 CSS px instead of scrolling, so part of every line is lost.</p>
+</main></body></html>

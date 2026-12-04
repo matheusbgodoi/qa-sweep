@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video with a pause button</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .player { position: relative; width: 320px; height: 180px; }
+  .player button { position: absolute; left: 8px; bottom: 8px; }
+</style></head>
+<body><main>
+  <h1>Hero video with a pause button</h1>
+  <div class="player">
+    <video id="hero" class="hero" loop muted playsinline width="320" height="180" aria-label="Product tour"></video>
+    <button type="button">Pause</button>
+  </div>
+</main>
+<script>
+  // Test seam: the repository ships no media binaries, so this stubs a playing video:
+  // paused is false and currentTime advances with the clock, as a muted autoplaying hero video would.
+  const video = document.getElementById("hero");
+  const started = performance.now();
+  Object.defineProperty(video, "paused", { get: () => false });
+  Object.defineProperty(video, "currentTime", { get: () => (performance.now() - started) / 1000 });
+  Object.defineProperty(video, "duration", { get: () => 30 });
+</script>
+</body></html>
