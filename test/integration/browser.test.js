@@ -54,7 +54,10 @@ describe("layout", () => {
     const found = text(phone);
     assert.match(found, /layout\/horizontal-scroll: horizontal scroll/);
     assert.match(found, /layout\/overflow: overflows the viewport: div\.wide-banner/);
-    assert.match(found, /layout\/tap-target: tap target too small: button\.tiny/);
+    // 74x20 with no other target within 12 px of its centre: it passes WCAG 2.5.8 through the spacing
+    // exception, so it is below the advisory size (info), not a 2.5.8 warning. Crowded small targets
+    // stay warnings (test/integration/layout.test.js, nav-li-links).
+    assert.match(found, /layout\/tap-target-advisory: below the advisory tap size: button\.tiny/);
     assert.match(found, /layout\/ios-input-zoom: iOS zooms on focus .* input\.small-input 12px/);
     assert.match(found, /layout\/clipped-text: text clipped without ellipsis: div\.clip/);
   });
@@ -63,7 +66,7 @@ describe("layout", () => {
     const config = configFor({ routes: ["/covered"] });
     assert.equal(await runLayout(config, { log: silent }), 1);
     const [phone] = readJson(config, "layout-chromium");
-    assert.match(text(phone), /still covered by nav\.tabbar .*button\.last/);
+    assert.match(text(phone), /layout\/covered-by-fixed-bar: still covered by nav\.tabbar .*button\.last/);
   });
 
   it("reports redirects and console 404s as findings", async () => {

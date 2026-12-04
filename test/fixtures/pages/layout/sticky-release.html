@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticky save bar that comes loose</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .form { padding-bottom: 0; }
+  .field { height: 600px; background: #f6f6f6; margin-bottom: 16px; }
+  .save-bar { position: sticky; bottom: 0; height: 64px; background: #222; color: #fff; display: flex; align-items: center; padding: 0 16px; }
+  footer { height: 420px; background: #ccc; }
+</style></head>
+<body><main class="form">
+  <div class="field">Name</div><div class="field">Address</div>
+  <div class="save-bar">Unsaved changes</div>
+</main><footer>Footer</footer></body></html>

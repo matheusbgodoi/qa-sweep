@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigation list links</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  nav ul { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+  nav li { line-height: 18px; }
+  nav a { font-size: 13px; line-height: 18px; }
+</style></head>
+<body><main>
+  <nav aria-label="Main"><ul><li><a class="nav-home" href="#home">Home</a></li><li><a class="nav-about" href="#about">About</a></li></ul></nav>
+  <p>This running text has an <a class="inline-word" href="#more">inline link</a> in a sentence long enough to be prose, which WCAG exempts.</p>
+</main></body></html>

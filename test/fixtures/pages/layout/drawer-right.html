@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawer parked to the right</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .drawer { position: fixed; top: 0; right: 0; width: 300px; height: 100vh; background: #fff; transform: translateX(100%); }
+  .drawer a, .drawer button { display: block; height: 20px; min-height: 0; font-size: 12px; }
+  .parked { position: fixed; top: 40px; left: 100%; width: 260px; }
+</style></head>
+<body><main>
+  <h1>Shop</h1>
+  <p>A closed cart drawer waits off-canvas on the right.</p>
+  <aside class="drawer"><a href="#cart">Cart item</a><button type="button">Checkout</button></aside>
+  <div class="parked" inert><a href="#x">Parked helper</a></div>
+</main></body></html>

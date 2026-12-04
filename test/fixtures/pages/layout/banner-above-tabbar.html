@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cookie banner stacked above the tab bar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  body { padding-bottom: 64px; }
+  .spacer { height: 1200px; }
+  .last { display: flex; width: 100%; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: 64px; display: flex; background: #222; }
+  .tabbar a { flex: 1; color: #fff; display: flex; align-items: center; justify-content: center; }
+  .banner { position: fixed; left: 0; right: 0; bottom: 64px; height: 90px; background: #ffd; padding: 8px; }
+</style></head>
+<body><main><div class="spacer">Long content</div><button class="last" type="button">Send message</button></main>
+  <div class="banner">We use cookies to improve the product.</div>
+  <nav class="tabbar" aria-label="Tabs"><a href="#a">Home</a><a href="#b">Inbox</a></nav>
+</body></html>

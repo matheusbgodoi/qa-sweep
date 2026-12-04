@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consent banner covering the page</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .spacer { height: 1400px; }
+  .consent { position: fixed; left: 8px; right: 8px; bottom: 10px; height: 230px; background: #fff; border: 1px solid #ccc; padding: 12px; }
+  .backdrop { position: fixed; inset: 0; pointer-events: none; background: transparent; z-index: -1; }
+</style></head>
+<body><div class="backdrop"></div><main><div class="spacer">Long content</div></main>
+  <div class="consent">We value your privacy. <button type="button">Accept all</button></div>
+</body></html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ with closed answers</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .wide { width: 900px; background: #eef; }
+  .menu, .boom { width: 800px; background: #fee; }
+</style></head>
+<body><main>
+  <h1>FAQ</h1>
+  <details class="faq"><summary>How much does it cost?</summary><div class="wide">A comparison table that is far wider than a phone</div></details>
+  <details class="locked"><summary onclick="event.preventDefault()">Locked answer</summary><p>Never shown</p></details>
+  <button class="menu-toggle" type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded', 'true'); document.getElementById('menu').hidden = false">Menu</button>
+  <div id="menu" class="menu" hidden>Menu panel wider than a phone</div>
+  <!-- A submit button must never be clicked by the sweep: clicking it would reveal #boom. -->
+  <form onsubmit="event.preventDefault(); document.getElementById('boom').hidden = false"><button class="danger" aria-expanded="false">Options</button></form>
+  <div id="boom" class="boom" hidden>Form submitted</div>
+</main></body></html>

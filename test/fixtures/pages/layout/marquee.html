@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marquee and staged elements</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  main { padding: 16px; }
+  button, .btn { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 16px; font-size: 16px; }
+  .ticker { overflow: hidden; width: 100%; }
+  .track { display: flex; width: 2400px; animation: slide 20s linear infinite; }
+  .track span { flex: 0 0 200px; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  .stage { overflow: hidden; width: 100%; }
+  .bubble { width: 300px; margin-left: calc(100% - 120px); opacity: 0; }
+  .static-track { overflow: hidden; width: 100%; }
+  .static-track div { display: flex; width: 3000px; }
+</style></head>
+<body><main>
+  <div class="ticker"><div class="track"><span>Partner one</span><span>Partner two</span><span>Partner three</span><span>Partner four</span><span>Partner five</span><span>Partner six</span></div></div>
+  <div class="stage"><div class="bubble">A chat bubble waiting to animate in</div></div>
+  <div class="static-track"><div><span>Logos strip rendered twice for a CSS-only loop</span></div></div>
+</main></body></html>
