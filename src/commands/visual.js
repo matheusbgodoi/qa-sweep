@@ -124,6 +124,12 @@ export function runVisual(config, { update = false, ...io } = {}) {
   });
 }
 
+/** What the differing pixels look like: edges moved by about 1 px, or changed content. */
+const diffHint = (result) =>
+  result.subPixelShift
+    ? "only edges moved by about 1 px (a scroll-linked position or sub-pixel rendering), no content changed: raise visual.threshold or maxDiffPixelRatio slightly if it repeats"
+    : "a looping demo or carousel? hide it with visual.mask";
+
 /**
  * The baseline file for `route`. Falls back to the 1.0 name (whose slug could
  * collide across routes) only when the new name does not exist yet and no other
@@ -174,7 +180,7 @@ function compareWithBaseline({ actual, baselinePath, name, outDir, update, confi
     findings: [
       finding(
         "visual/diff",
-        `${where}${result.diffPixels} pixels differ (${percent(result.ratio)}% > ${percent(config.visual.maxDiffPixelRatio)}%) — a looping demo or carousel? hide it with visual.mask`,
+        `${where}${result.diffPixels} pixels differ (${percent(result.ratio)}% > ${percent(config.visual.maxDiffPixelRatio)}%) — ${diffHint(result)}`,
         { target: name },
       ),
     ],
@@ -358,7 +364,11 @@ async function capture({ browser, route, profile, devices, config }) {
         mask: config.visual.mask.map((selector) => page.locator(selector)),
       });
     if (!config.visual.stepped) {
-      const image = await shoot(config.visual.fullPage);
+      // Settled like a stepped capture: two consecutive identical shots, so a late repaint is not a diff.
+      const image = await captureSettled(
+        () => shoot(config.visual.fullPage),
+        () => page.waitForTimeout(SETTLE_INTERVAL_MS),
+      );
       const blankRatio = config.visual.fullPage ? await capturedBlankRatio(page, image, profile.dpr) : 0;
       return { screen, images: [image], blankRatio };
     }

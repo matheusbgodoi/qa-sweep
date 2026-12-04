@@ -200,4 +200,25 @@ describe("image diff", () => {
     assert.equal(imagesDiffer(white, black), true);
     assert.equal(imagesDiffer(white, white), false);
   });
+
+  /** A white 60x40 image with a dark 20x10 block at (x, y), and an optional second block. */
+  const scene = (x, y, extra = null) => {
+    const image = new PNG({ width: 60, height: 40 });
+    image.data.fill(255);
+    const paint = (bx, by, w, h) => {
+      for (let j = by; j < by + h; j++)
+        for (let i = bx; i < bx + w; i++) image.data.set([20, 20, 20, 255], (j * 60 + i) * 4);
+    };
+    paint(x, y, 20, 10);
+    if (extra) paint(...extra);
+    return PNG.sync.write(image);
+  };
+
+  it("tells content moved by one pixel (edges only) from changed content", () => {
+    const moved = compareImages(scene(10, 10), scene(11, 10));
+    assert.ok(moved.diffPixels > 0);
+    assert.equal(moved.subPixelShift, true);
+    const changed = compareImages(scene(10, 10), scene(10, 10, [40, 25, 10, 10]));
+    assert.equal(changed.subPixelShift, false);
+  });
 });

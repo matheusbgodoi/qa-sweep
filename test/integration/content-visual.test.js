@@ -310,6 +310,18 @@ describe("visual", () => {
     assert.deepEqual(findingsOf(readJson(config, "visual-chromium"), "visual/steps-truncated"), []);
   });
 
+  it("a scroll-linked heading stays clean across two runs of an unchanged page (full page and stepped)", async () => {
+    for (const stepped of [false, true]) {
+      const baselineDir = tmp();
+      const run = () => configFor({ routes: ["/content-visual/scroll-linked"], visual: { baselineDir, stepped } });
+      await runVisual(run(), { log: silent });
+      const again = run();
+      const code = await runVisual(again, { log: silent });
+      assert.deepEqual(readJson(again, "visual-chromium")[0].findings, [], `stepped=${stepped}`);
+      assert.equal(code, 0, `stepped=${stepped}`);
+    }
+  });
+
   it("stepped mode names the step and its scroll offset in a diff", async () => {
     const baselineDir = tmp();
     const stepped = (baseUrl) =>
