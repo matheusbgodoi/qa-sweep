@@ -12,7 +12,7 @@ import { after, before, describe, it } from "node:test";
 import { runContentDiff } from "../../src/commands/content-diff.js";
 import { runLayout } from "../../src/commands/layout.js";
 import { runStates } from "../../src/commands/states.js";
-import { runVisual } from "../../src/commands/visual.js";
+import { bandsHoldingContent, runVisual } from "../../src/commands/visual.js";
 import { createQaContext, createResilientBrowser } from "../../src/lib/browser.js";
 import { mergeConfig } from "../../src/lib/config.js";
 import { applyPseudoLocale, applyTextVariant } from "../../src/probes/pseudo-locale.js";
@@ -263,6 +263,30 @@ describe("visual", () => {
     const [blank] = findingsOf(readJson(config, "visual-chromium"), "visual/blank-capture");
     assert.equal(blank.severity, "warning");
     assert.match(blank.message, /\d+% of the page captured blank .*visual\.stepped/);
+  });
+
+  it("a blank band that only grazes the edge of a text line is whitespace, not missing content", async () => {
+    const context = await createQaContext(
+      await browser.get(),
+      { viewport: { width: 1024, height: 768 } },
+      configFor({}),
+    );
+    const holds = await (async () => {
+      const page = await context.newPage();
+      await page.goto(`${server.baseUrl}/covered`);
+      const line = await page.evaluate(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector(".spacer").firstChild);
+        const rect = range.getClientRects()[0];
+        return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
+      });
+      // Glyphs end above the line box: the uniform band starts a few px inside it.
+      return page.evaluate(bandsHoldingContent, [
+        { from: line.bottom - 5, to: 1100 },
+        { from: line.top - 2, to: 1100 },
+      ]);
+    })().finally(() => context.close());
+    assert.deepEqual(holds, [false, true]);
   });
 
   it("blank-capture is silent on every v1.0 fixture", async () => {

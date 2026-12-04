@@ -275,12 +275,12 @@ async function capturedBlankRatio(page, image, dpr) {
 /**
  * Runs INSIDE the page (scrolled to the top, as captured). For each band of
  * document rows, whether a non-empty text node or a media element is laid out
- * in it — hidden by a scroll-driven scene or not.
+ * in it (its vertical middle inside the band) — hidden by a scroll-driven scene or not.
  *
  * @param {Array<{ from: number, to: number }>} bands CSS px, document coordinates
  * @returns {boolean[]}
  */
-function bandsHoldingContent(bands) {
+export function bandsHoldingContent(bands) {
   const boxes = [];
   const add = (rect) => {
     if (rect.width && rect.height) boxes.push([rect.top + window.scrollY, rect.bottom + window.scrollY]);
@@ -293,7 +293,11 @@ function bandsHoldingContent(bands) {
     for (const rect of range.getClientRects()) add(rect);
   }
   for (const el of document.body.querySelectorAll("img, svg, canvas, video, iframe")) add(el.getBoundingClientRect());
-  return bands.map(({ from, to }) => boxes.some(([top, bottom]) => top < to && bottom > from));
+  // A box counts when its middle lies in the band: glyphs end above their line
+  // box, so a real gap after a line starts a few px inside it (D79 on Linux).
+  return bands.map(({ from, to }) =>
+    boxes.some(([top, bottom]) => (top + bottom) / 2 >= from && (top + bottom) / 2 < to),
+  );
 }
 
 /** visual/steps-truncated: stepped mode stopped at visual.maxSteps before the end of the page. */
