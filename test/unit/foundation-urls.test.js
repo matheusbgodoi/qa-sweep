@@ -142,6 +142,14 @@ describe("isFirstParty", () => {
       "s3.amazonaws.com",
       "s3.eu-west-1.amazonaws.com",
       "s3-website-us-east-1.amazonaws.com",
+      // Agent and preview tenant hosts.
+      "app.github.dev",
+      "brs.devtunnels.ms",
+      "usw2.devtunnels.ms",
+      "a.run.app",
+      "lovable.app",
+      "csb.app",
+      "lhr.life",
     ]) {
       assert.equal(isFirstParty(`https://other.${suffix}/x.js`, `https://mine.${suffix}`), false, suffix);
       assert.equal(isFirstParty(`https://cdn.mine.${suffix}/x.js`, `https://mine.${suffix}`), true, suffix);

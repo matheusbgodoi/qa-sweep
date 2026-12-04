@@ -86,7 +86,8 @@ All notable changes to this project are documented here. The format follows
   closed shadow roots in the keyboard walk, invisible (opacity 0) layers, links scrolled
   under a fixed header, scaled hero images, labels split on purpose, a CSP violation
   reported twice, a stylesheet redirected to a CDN, tenants of shared hosting suffixes
-  (`*.vercel.app`, `*.github.io`, …) treated as first party, CSP violations inside a
+  (`*.vercel.app`, `*.github.io`, Codespaces, dev tunnels, Cloud Run, Lovable, CodeSandbox,
+  localhost.run, …) treated as first party, CSP violations inside a
   third-party embed (a video, map, payment or chat widget runs under its vendor's policy),
   WebKit's "Blocked by Content Security Policy." and report-only notices as console errors,
   text spacing cutting an `aria-hidden` decorative mockup.
@@ -99,7 +100,8 @@ All notable changes to this project are documented here. The format follows
 - Page-controlled text in findings is kept on one line, so a page under test cannot inject
   GitHub Actions workflow commands into the CI log.
 - A credential the scanner recognises is redacted in every finding and raw value, not only
-  in `security/secret-in-bundle`.
+  in `security/secret-in-bundle`. An AWS secret access key printed under its name
+  (`AWS_SECRET_ACCESS_KEY=…`, `"secretAccessKey":"…"`) is redacted without a key id nearby.
 - `auth.headers` and credentials never follow a redirect to another origin (Node probes and
   browser, every hop, every check including `perf`). In Chromium with `auth.headers`, the
   app's session cookies no longer follow a redirected local document to another origin, and

@@ -109,6 +109,7 @@ export function redactSecrets(text) {
   const spans = [
     ...scanForSecrets(text, "").map((hit) => ({ offset: hit.offset, length: hit.length })),
     ...awsSecretSpans(text),
+    ...namedAwsSecretSpans(text),
   ].sort((a, b) => a.offset - b.offset);
   let out = text;
   let end = Number.POSITIVE_INFINITY;
@@ -130,6 +131,19 @@ function awsSecretSpans(text) {
     for (const match of nearby.matchAll(secret)) spans.push({ offset: start + match.index, length: match[0].length });
   }
   return spans;
+}
+
+/**
+ * A 40-character value right after a name that says it is an AWS secret access
+ * key (AWS_SECRET_ACCESS_KEY=…, "secretAccessKey":"…"), with no key id nearby.
+ */
+const NAMED_AWS_SECRET = /(?:aws_?)?secret_?access_?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])/gi;
+
+function namedAwsSecretSpans(text) {
+  return [...String(text).matchAll(NAMED_AWS_SECRET)].map((match) => ({
+    offset: match.index + match[0].length - match[1].length,
+    length: match[1].length,
+  }));
 }
 
 /**

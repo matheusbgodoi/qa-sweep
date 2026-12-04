@@ -75,9 +75,20 @@ const MULTI_LABEL_SUFFIXES = new Set([
   "railway.app",
   "up.railway.app",
   "s3.amazonaws.com",
+  // Cloud dev environments, port forwards and AI app builders.
+  "app.github.dev",
+  "devtunnels.ms",
+  "a.run.app",
+  "lovable.app",
+  "csb.app",
+  "lhr.life",
 ]);
-/** S3 regional endpoints (s3.eu-west-1.amazonaws.com, s3-website-us-east-1.amazonaws.com, …): one tenant per bucket. */
-const S3_REGIONAL_SUFFIX = /^s3[.-][a-z0-9.-]+\.amazonaws\.com$/;
+/**
+ * Suffixes with a variable label: S3 regional endpoints (s3.eu-west-1.amazonaws.com,
+ * s3-website-us-east-1.amazonaws.com: one tenant per bucket) and VS Code dev
+ * tunnel regions (abc-3000.brs.devtunnels.ms).
+ */
+const PATTERN_SUFFIXES = [/^s3[.-][a-z0-9.-]+\.amazonaws\.com$/, /^[a-z0-9-]+\.devtunnels\.ms$/];
 const LONGEST_SUFFIX_LABELS = 4;
 
 /** @param {string} url @returns {string | null} the URL's origin, or null when it does not parse */
@@ -251,7 +262,7 @@ function registrableDomain(hostname) {
 function sharedSuffixLabels(labels) {
   for (let size = Math.min(LONGEST_SUFFIX_LABELS, labels.length - 1); size >= 2; size--) {
     const suffix = labels.slice(-size).join(".");
-    if (MULTI_LABEL_SUFFIXES.has(suffix) || S3_REGIONAL_SUFFIX.test(suffix)) return size;
+    if (MULTI_LABEL_SUFFIXES.has(suffix) || PATTERN_SUFFIXES.some((re) => re.test(suffix))) return size;
   }
   return 1;
 }

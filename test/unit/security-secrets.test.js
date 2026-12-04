@@ -111,6 +111,21 @@ describe("redactSecrets", () => {
     assert.match(out, /region=eu$/);
   });
 
+  it("redacts an AWS secret access key named as one, without a key id nearby", () => {
+    const secret = join("Zq8vB3nL5m", "K2pR7tX9wY", "4cH6jF1dG0", "sA3eU8iO2u");
+    for (const text of [
+      `AWS_SECRET_ACCESS_KEY=${secret}`,
+      `aws_secret_access_key = "${secret}"`,
+      `{"secretAccessKey":"${secret}","region":"eu"}`,
+      `config: SecretAccessKey: '${secret}'`,
+    ]) {
+      const out = redactSecrets(text);
+      assert.ok(!out.includes(secret.slice(4, -4)), out);
+    }
+    const unnamed = `checksum ${secret}`;
+    assert.equal(redactSecrets(unnamed), unnamed, "a lone 40-character value is not assumed to be a key");
+  });
+
   it("redacts a key cut by a truncation (the rest of its length is missing)", () => {
     const token = POSITIVES["GitHub token"];
     for (const cut of [token.slice(0, 24), `«${token.slice(0, 28)}»`, `${token.slice(0, 35)} ‖ next error`]) {
