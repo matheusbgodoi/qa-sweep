@@ -112,12 +112,18 @@ function uncloneablePath(value, path) {
   return null;
 }
 
+/** `layout.expand: true` is the object with every default, like the --expand flag. */
+function expandShorthands(config) {
+  if (config.layout?.expand === true) config.layout.expand = {};
+}
+
 /** Re-validates a config after CLI flags changed it. */
 export function validateConfig(config) {
   applyDefaults(config);
 }
 
 function applyDefaults(config) {
+  expandShorthands(config);
   if (!validateAgainstSchema(config)) throw new ConfigError(formatErrors(validateAgainstSchema.errors));
   const names = new Set();
   for (const state of config.states) {

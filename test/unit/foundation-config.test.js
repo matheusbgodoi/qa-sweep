@@ -101,6 +101,7 @@ describe("v1.1 config defaults", () => {
       auth: { login: { route: "/login", steps: [{ click: { css: "button" } }], success: { notPath: "/login" } } },
     });
     assert.deepEqual(config.layout.expand, { inFlow: true, overlays: false, max: 20 });
+    assert.deepEqual(mergeConfig({ layout: { expand: true } }).layout.expand, config.layout.expand, "true = {}");
     assert.equal(config.states[0].keyboard, "auto");
     assert.equal(config.states[0].expectFocus, true);
     assert.equal(config.redirects[0].method, "GET");
@@ -189,7 +190,6 @@ describe("v1.1 config defaults", () => {
       { network: { allowOrigins: ["example.com"] } },
       { layout: { scrollStops: [] } },
       { layout: { scrollStops: [1.5] } },
-      { layout: { expand: true } },
       { layout: { expand: { max: 0 } } },
       { layout: { widthSweep: { from: 100, to: 200, step: 1 } } },
       { layout: { widthSweep: { from: 800, to: 400, step: 10 } } },

@@ -827,10 +827,7 @@
         "expand": {
           "type": ["boolean", "object"],
           "default": false,
-          "not": {
-            "const": true
-          },
-          "description": "false, or an object: open disclosure widgets before measuring (CLI --expand).",
+          "description": "false; true or an object: open disclosure widgets before measuring (CLI --expand). true means {}: in-flow disclosures (inFlow), not overlay menus (overlays), at most max of them.",
           "additionalProperties": false,
           "properties": {
             "inFlow": {
