@@ -84,6 +84,42 @@ describe("login without a terminal (D52)", () => {
   });
 });
 
+describe("interrupting a run", () => {
+  for (const [signal, expected] of [
+    ["SIGTERM", 143],
+    ["SIGINT", 130],
+  ])
+    it(`${signal} stops the sweep within a few seconds (exit ${expected}), with no browser relaunch`, async () => {
+      const cwd = tmp();
+      const config = {
+        baseUrl: server.baseUrl,
+        engines: ["chromium"],
+        routes: Array.from({ length: 20 }, (_, i) => `/slow?ms=1500&n=${i}`),
+        screenshots: false,
+        networkIdleTimeoutMs: 300,
+        settleMs: 50,
+        reporters: [],
+        screen: { minTextChars: 0 },
+        profiles: { chromium: [LAPTOP] },
+      };
+      writeFileSync(join(cwd, "qa-sweep.config.json"), JSON.stringify(config));
+      const child = spawn(process.execPath, [BIN, "layout"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      child.stdout.on("data", (chunk) => {
+        output += chunk;
+      });
+      const closed = new Promise((done) => child.on("close", (code) => done(code)));
+      await new Promise((done) => setTimeout(done, 3000));
+      const sent = Date.now();
+      child.kill(signal);
+      const code = await Promise.race([closed, new Promise((done) => setTimeout(() => done("still running"), 8000))]);
+      if (code === "still running") child.kill("SIGKILL");
+      assert.equal(code, expected, output);
+      assert.ok(Date.now() - sent < 6000, `took ${Date.now() - sent} ms`);
+      assert.match(output, /Interrupted/);
+    });
+});
+
 describe("login --scripted (G20)", () => {
   it("signs in through the scoped form, writes a 0600 state file, and a layout run with it is audited", async () => {
     const cwd = project();

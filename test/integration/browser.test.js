@@ -41,6 +41,20 @@ const configFor = (overrides) => {
 const readJson = (config, name) => JSON.parse(readFileSync(join(config.outDir, `${name}.json`), "utf8"));
 const text = (row) => row.findings.map((f) => `${f.rule}: ${f.message}`).join("\n");
 
+describe("resilient browser (D28)", () => {
+  it("concurrent callers share one relaunch, and close() closes every browser launched", async () => {
+    const resilient = await createResilientBrowser("chromium");
+    const first = await resilient.get();
+    await first.close();
+    const [a, b] = await Promise.all([resilient.get(), resilient.get()]);
+    assert.equal(a, b, "one relaunch for both callers");
+    assert.notEqual(a, first);
+    assert.equal(a.isConnected(), true);
+    await resilient.close();
+    assert.equal(a.isConnected(), false);
+  });
+});
+
 describe("layout", () => {
   it("passes a clean page on phone and laptop", async () => {
     const config = configFor({ routes: ["/clean"] });

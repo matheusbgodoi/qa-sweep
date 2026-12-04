@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { installDomHelpers } from "../probes/dom-helpers.js";
 import { listenForPageErrors } from "../signals/console.js";
 import { createAppFetch } from "./http.js";
+import { InterruptedError, isInterrupted, onInterrupt } from "./interrupt.js";
 import { isFirstParty, isLoopbackOrPrivateHost, safeOrigin } from "./urls.js";
 
 export { joinUrl, routeSlug, safeOrigin } from "./urls.js";
@@ -76,11 +77,14 @@ function testLaunchArgs() {
   return value ? value.split(/\s+/).filter(Boolean) : [];
 }
 
+/** qa-sweep handles SIGINT / SIGTERM itself (src/lib/interrupt.js): the browser must not die under a live run. */
+const SIGNALS_HANDLED_BY_QA_SWEEP = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
+
 function launchOptions(engineName, classicScrollbars) {
-  if (engineName !== "chromium") return {};
+  if (engineName !== "chromium") return SIGNALS_HANDLED_BY_QA_SWEEP;
   const base = classicScrollbars ? CLASSIC_SCROLLBAR_OPTIONS : { args: [] };
   const args = mergeDisabledFeatures([...base.args, ...testLaunchArgs()]);
-  return { ...base, ...(args.length ? { args } : {}) };
+  return { ...SIGNALS_HANDLED_BY_QA_SWEEP, ...base, ...(args.length ? { args } : {}) };
 }
 
 /** Chromium honours only the last --disable-features flag: merge them into one. */
@@ -110,7 +114,8 @@ async function launch(engine, engineName, options) {
  * browser process. Without this, a 40-minute run dies at minute 30 and returns
  * nothing. Every caller asks for `get()` and always receives a live browser.
  * Concurrent callers share one relaunch, and `close()` closes every browser
- * ever launched.
+ * ever launched. After SIGINT / SIGTERM nothing is relaunched: get() throws
+ * InterruptedError and the browsers are closed.
  *
  * @param {"chromium"|"webkit"} engineName
  * @param {{ run?: { provenance?: Record<string, any> }, classicScrollbars?: boolean }} [options]
@@ -124,6 +129,7 @@ export async function createResilientBrowser(engineName, { run, classicScrollbar
   const launched = new Set();
   let launching = null;
   const relaunch = () => {
+    if (isInterrupted()) return Promise.reject(new InterruptedError("the run was interrupted"));
     launching ??= launch(engine, engineName, options)
       .then((browser) => {
         launched.add(browser);
@@ -139,13 +145,16 @@ export async function createResilientBrowser(engineName, { run, classicScrollbar
     return launching;
   };
   let browser = await relaunch();
+  const closeAll = () => Promise.all([...launched].map((b) => b.close().catch(() => {}))).then(() => {});
+  const forget = onInterrupt(closeAll);
   return {
     async get() {
       if (!browser.isConnected()) browser = await relaunch();
       return browser;
     },
     async close() {
-      await Promise.all([...launched].map((b) => b.close().catch(() => {})));
+      forget();
+      await closeAll();
     },
   };
 }
@@ -379,8 +388,13 @@ async function chainStaysOnOrigin(route, response, origin, headers) {
   return false;
 }
 
-/** http: on localhost or a private network: where WebKit's upgrade to https breaks every asset. */
-function servesLocally(url) {
+/**
+ * http: on localhost or a private network: where WebKit's upgrade to https
+ * breaks every asset. Only such documents lose `upgrade-insecure-requests`.
+ *
+ * @param {string} url
+ */
+export function servesLocally(url) {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" && isLoopbackOrPrivateHost(parsed.hostname);

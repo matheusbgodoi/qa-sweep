@@ -658,6 +658,8 @@ server not answering, browser missing, session file missing, the app's styles di
 `expectRevision` mismatch, or more than `screen.maxNotAuditedRatio` of the screens not
 audited). A `2` never means "your app is broken"; it means "nothing (or too little) was
 audited". `3` — internal error: a qa-sweep bug; rerun with `QA_SWEEP_DEBUG=1` and report it.
+`130` / `143` — the run was interrupted (Ctrl-C / SIGINT, or SIGTERM from `timeout`, CI or an
+agent cancel): the browsers are closed, nothing is relaunched and no report is written.
 
 ## Severities, rules and baselines
 

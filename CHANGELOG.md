@@ -58,6 +58,8 @@ All notable changes to this project are documented here. The format follows
   localhost speed before), without requesting the document twice.
 - In Chromium a redirect reaches the server once, so one-time links (`?token=`) still work.
   In WebKit a form post answered with a redirect lands on its target.
+- SIGINT / SIGTERM stop a run (exit 130 / 143). Before, Playwright closed the browser,
+  qa-sweep relaunched it and kept sweeping, so `timeout` and agent cancels could not stop it.
 - A first route that does not load no longer aborts the run as an internal error; a broken
   `.mjs` config is a config error (exit 2).
 - No false positives from: web-component apps (shadow DOM text), SPAs writing state into the
