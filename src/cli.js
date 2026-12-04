@@ -20,6 +20,7 @@ import { verifyRevision } from "./lib/command.js";
 import { CLI_SCOPE, ConfigError, loadConfig, validateConfig } from "./lib/config.js";
 import { createRun, finalizeRun, loadBaseline } from "./lib/report.js";
 import { RULES } from "./lib/rules.js";
+import { UsageError } from "./lib/usage-error.js";
 import { readPackageVersion } from "./lib/version.js";
 
 export const HELP = `qa-sweep — evidence-first QA for web apps, plus a portable agent skill.
@@ -82,7 +83,8 @@ Options
   -h, --help                  show this help
   -v, --version               show the version
 
-Exit codes: 0 clean · 1 findings at or above --fail-on · 2 usage, config or setup problem.
+Exit codes: 0 clean · 1 findings at or above --fail-on · 2 usage, config or setup problem
+            · 3 internal error (a qa-sweep bug: rerun with QA_SWEEP_DEBUG=1 and report it).
 Docs: https://github.com/matheusbgodoi/qa-sweep`;
 
 const OPTIONS = {
@@ -185,8 +187,10 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
         return printRules(log);
       case "doctor":
         return await runDoctor(await config(), { log });
-      case "login":
-        return await runLogin(await config(), { log, cwd, ...loginOptions(values) });
+      case "login": {
+        const options = loginOptions(values);
+        return await runLogin(await config(), { log, cwd, ...options });
+      }
       case "discover":
         return await runDiscover(await config(), { log, write: values.write && resolve(cwd, values.write) });
       case "states":
@@ -212,12 +216,34 @@ export async function main(argv, { log = console.log, cwd = process.cwd(), env =
       }
     }
   } catch (error) {
-    if (error instanceof ConfigError || error instanceof SetupError) {
-      log(error.message);
-      return 2;
-    }
-    throw error;
+    return handleCliError(error, { log, env });
   }
+}
+
+const EXPECTED_ERRORS = [ConfigError, SetupError, UsageError];
+
+/**
+ * Maps an error to the exit-code contract: usage, config and setup problems
+ * print their message and exit 2; anything else is a bug in qa-sweep: one
+ * line plus where to report it (the stack only with QA_SWEEP_DEBUG=1), exit 3.
+ *
+ * @param {unknown} error
+ * @param {{ log: (line: string) => void, env: Record<string, string | undefined> }} io
+ * @returns {number}
+ */
+export function handleCliError(error, { log, env }) {
+  if (EXPECTED_ERRORS.some((ErrorClass) => error instanceof ErrorClass)) {
+    log(/** @type {Error} */ (error).message);
+    return 2;
+  }
+  const debug = env.QA_SWEEP_DEBUG === "1";
+  const summary = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  log(debug && error instanceof Error && error.stack ? error.stack : `✗ Internal error: ${summary}`);
+  log(
+    `  This is a qa-sweep bug. Please report a bug at https://github.com/matheusbgodoi/qa-sweep/issues` +
+      (debug ? "" : " (rerun with QA_SWEEP_DEBUG=1 for the stack trace)."),
+  );
+  return 3;
 }
 
 /** Runs the configured checks into one run, so HTML/JUnit/SARIF cover everything. */
@@ -242,14 +268,27 @@ function printRules(log) {
   return 0;
 }
 
-/** Login-only flags: options for runLogin, never config keys. */
-function loginOptions(values) {
+/** Login-only flags: options for runLogin, never config keys. Throws UsageError on a bad value. */
+export function loginOptions(values) {
+  const route = values.route;
+  if (route !== undefined && !route.startsWith("/")) throw new UsageError(`--route must start with /, got "${route}"`);
+  const timeoutMs = values.timeout === undefined ? undefined : Number(values.timeout);
+  if (timeoutMs !== undefined && !(Number.isInteger(timeoutMs) && timeoutMs > 0))
+    throw new UsageError(`--timeout must be a positive number of milliseconds, got "${values.timeout}"`);
+  const untilUrl = values["until-url"];
+  if (untilUrl !== undefined) {
+    try {
+      new RegExp(untilUrl);
+    } catch (error) {
+      throw new UsageError(`--until-url is not a valid regular expression: ${error.message}`);
+    }
+  }
   return {
     out: values["storage-state"],
-    route: values.route,
-    untilUrl: values["until-url"],
+    route,
+    untilUrl,
     untilCookie: values["until-cookie"],
-    timeoutMs: values.timeout === undefined ? undefined : Number(values.timeout),
+    timeoutMs,
     scripted: Boolean(values.scripted),
   };
 }

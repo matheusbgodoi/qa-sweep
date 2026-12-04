@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createResilientBrowser, playwrightInfo, SetupError } from "../lib/browser.js";
 import { createAppFetch } from "../lib/http.js";
 import { preflightStyles } from "../lib/preflight.js";
@@ -11,7 +12,9 @@ import { preflightStyles } from "../lib/preflight.js";
  */
 export async function runDoctor(config, { log = console.log, fetchImpl = fetch } = {}) {
   let problems = 0;
-  log(`node ${process.version}`);
+  const nodeProblem = nodeVersionProblem(process.version, enginesRange());
+  if (nodeProblem) problems++;
+  log(nodeProblem ? `✗ ${nodeProblem}` : `✓ node ${process.version}`);
 
   let version = null;
   try {
@@ -57,6 +60,31 @@ export async function runDoctor(config, { log = console.log, fetchImpl = fetch }
 
   log(problems === 0 ? "\n✓ Ready." : `\n✗ ${problems} problem(s).`);
   return problems === 0 ? 0 : 1;
+}
+
+/** package.json `engines.node`, e.g. ">=22.12". */
+function enginesRange() {
+  return JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).engines.node;
+}
+
+/**
+ * Compares a Node version with a ">=X.Y[.Z]" range (the only form qa-sweep
+ * uses). Returns the problem as a sentence, or null when the version is enough.
+ *
+ * @param {string} version e.g. "v22.12.0"
+ * @param {string} range e.g. ">=22.12"
+ */
+export function nodeVersionProblem(version, range) {
+  const parts = (text) => (text.match(/\d+(\.\d+)*/)?.[0] ?? "0").split(".").map(Number);
+  const actual = parts(version);
+  const minimum = parts(range);
+  for (let i = 0; i < 3; i++) {
+    const difference = (actual[i] ?? 0) - (minimum[i] ?? 0);
+    if (difference > 0) return null;
+    if (difference < 0)
+      return `qa-sweep needs Node ${range}; this is ${version}. Install a current LTS from nodejs.org.`;
+  }
+  return null;
 }
 
 /** The preflight every browser sweep runs: do the app's styles load? Returns the number of problems. */
