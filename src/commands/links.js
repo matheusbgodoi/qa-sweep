@@ -273,7 +273,14 @@ function linkTargets(pages, aliases, config) {
   return targets;
 }
 
-function pageRow(page, { targets, results, config }) {
+/**
+ * The row of one visited page: its links, failed subresources and mixed content.
+ *
+ * @param {{ route: string, url: string, screen: any, failure: string | null, links: string[],
+ *   failedRequests: Array<{ type: string, url: string, reason: string }>, mixedContent: string[] }} page
+ * @param {{ targets: Map<string, any>, results: Map<string, any>, config: Record<string, any> }} context
+ */
+export function pageRow(page, { targets, results, config }) {
   const row = { heading: page.route, route: page.route, url: page.url };
   if (page.screen && !page.screen.audited) return { ...row, findings: [notAuditedFinding(page.screen)] };
   const findings = [];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { linkFindings } from "../../src/commands/links.js";
+import { linkFindings, pageRow } from "../../src/commands/links.js";
 import { redirectFindings, redirectRequestUrl } from "../../src/lib/findings/redirects.js";
 
 const BASE = "http://127.0.0.1:4321/app";
@@ -89,5 +89,27 @@ describe("redirect rules (G24)", () => {
       redirectFindings({ status: 301, location: "/c?qa_sweep_marker=1" }, rule, BASE).map((f) => f.rule),
       ["redirects/location"],
     );
+  });
+});
+
+describe("pageRow", () => {
+  it("reports insecure resources of an HTTPS page as links/mixed-content, at most 10", () => {
+    const insecure = Array.from({ length: 12 }, (_, i) => `http://cdn.example.com/img-${i}.png`);
+    const row = pageRow(
+      {
+        route: "/",
+        url: "https://shop.example.com/",
+        screen: { audited: true },
+        failure: null,
+        links: [],
+        failedRequests: [],
+        mixedContent: insecure,
+      },
+      { targets: new Map(), results: new Map(), config: { baseUrl: "https://shop.example.com" } },
+    );
+    const mixed = row.findings.filter((f) => f.rule === "links/mixed-content");
+    assert.equal(mixed.length, 10);
+    assert.equal(mixed[0].severity, "error");
+    assert.equal(mixed[0].message, "insecure resource on an HTTPS page: http://cdn.example.com/img-0.png");
   });
 });
