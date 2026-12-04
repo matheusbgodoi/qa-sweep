@@ -386,11 +386,13 @@ loaded, `visual.mask` selectors painted over) compared with committed baselines 
 | `visual/diff` | More than `maxDiffPixelRatio` (0.1 %) of pixels differ beyond `threshold` (0.1). Writes `-actual.png` and `-diff.png`. |
 | `visual/size-changed` | The page size changed (with `visual.stepped`: the number of scroll steps changed). |
 | `visual/blank-capture` | Most of a full-page capture came out blank (scroll-driven scenes): use `visual.stepped`. |
+| `visual/steps-truncated` | With `visual.stepped`, the page needs more steps than `visual.maxSteps` (40): the rest was NOT compared. |
 
 `visual.stepped: true` captures one baseline per viewport-sized scroll step instead of one
 full-page image; each step is captured until two consecutive shots are identical, and a diff
-names the step and its scroll offset. Looping demos and carousels never settle: hide them
-with `visual.mask`.
+names the step and its scroll offset. At most `visual.maxSteps` (40) steps are compared; a
+longer page gets `visual/steps-truncated` instead of a silent pass. Looping demos and
+carousels never settle: hide them with `visual.mask`.
 
 ```bash
 npx qa-sweep visual              # first run creates qa-baselines/*.png — commit them

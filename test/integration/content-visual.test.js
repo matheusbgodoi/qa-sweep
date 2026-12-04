@@ -295,6 +295,21 @@ describe("visual", () => {
     assert.deepEqual(rulesOf(readJson(shorter, "visual-chromium")[0]), ["visual/size-changed"]);
   });
 
+  it("stepped mode says how many steps it did not compare when the page is longer than visual.maxSteps", async () => {
+    const config = scenes("v1", { baselineDir: tmp(), stepped: true, maxSteps: 2 });
+    assert.equal(await runVisual(config, { log: silent }), 1);
+    const [truncated] = findingsOf(readJson(config, "visual-chromium"), "visual/steps-truncated");
+    assert.equal(truncated?.severity, "warning");
+    assert.match(truncated.message, /^compared 2 of \d+ scroll steps: the rest of the page was NOT audited/);
+  });
+
+  it("stepped mode compares more than maxScrollSteps (10) steps by default", async () => {
+    const config = scenes("v1", { baselineDir: tmp(), stepped: true });
+    const withFewScrollSteps = { ...config, maxScrollSteps: 2 };
+    await runVisual(withFewScrollSteps, { log: silent });
+    assert.deepEqual(findingsOf(readJson(config, "visual-chromium"), "visual/steps-truncated"), []);
+  });
+
   it("stepped mode names the step and its scroll offset in a diff", async () => {
     const baselineDir = tmp();
     const stepped = (baseUrl) =>

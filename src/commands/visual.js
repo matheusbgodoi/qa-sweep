@@ -68,7 +68,7 @@ export function runVisual(config, { update = false, ...io } = {}) {
             const findings = [];
             const screenshots = [];
             try {
-              const { screen, images, offsets, blankRatio } = await capture({
+              const { screen, images, offsets, blankRatio, stepsNeeded } = await capture({
                 browser,
                 route,
                 profile,
@@ -90,7 +90,11 @@ export function runVisual(config, { update = false, ...io } = {}) {
                       update,
                       config,
                     });
-                findings.push(...compared.findings, ...blankCaptureFindings(blankRatio, stem, config));
+                findings.push(
+                  ...compared.findings,
+                  ...blankCaptureFindings(blankRatio, stem, config),
+                  ...truncatedStepsFindings(images.length, stepsNeeded, stem, config),
+                );
                 screenshots.push(...compared.screenshots);
               }
             } catch (error) {
@@ -286,6 +290,18 @@ function bandsHoldingContent(bands) {
   return bands.map(({ from, to }) => boxes.some(([top, bottom]) => top < to && bottom > from));
 }
 
+/** visual/steps-truncated: stepped mode stopped at visual.maxSteps before the end of the page. */
+function truncatedStepsFindings(compared, needed, stem, config) {
+  if (!config.visual.stepped || !needed || compared >= needed) return [];
+  return [
+    finding(
+      "visual/steps-truncated",
+      `compared ${compared} of ${needed} scroll steps: the rest of the page was NOT audited — raise visual.maxSteps`,
+      { target: stem },
+    ),
+  ];
+}
+
 /** visual/blank-capture above `visual.blankBandRatio`. */
 function blankCaptureFindings(blankRatio, stem, config) {
   if (blankRatio <= config.visual.blankBandRatio) return [];
@@ -348,8 +364,11 @@ async function capture({ browser, route, profile, devices, config }) {
     }
     const images = [];
     const offsets = [];
+    // The same step size as scrollThrough: one viewport height.
+    const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    const stepsNeeded = Math.max(1, Math.ceil(scrollHeight / (page.viewportSize()?.height ?? 800)));
     await scrollThrough(page, {
-      maxSteps: config.maxScrollSteps,
+      maxSteps: config.visual.maxSteps,
       afterStep: async () => {
         offsets.push(Math.round(await page.evaluate(() => window.scrollY)));
         images.push(
@@ -361,7 +380,7 @@ async function capture({ browser, route, profile, devices, config }) {
       },
     });
     // Each step shows what a reader sees at that scroll position: nothing to second-guess.
-    return { screen, images, offsets, blankRatio: 0 };
+    return { screen, images, offsets, blankRatio: 0, stepsNeeded };
   } finally {
     await context.close().catch(() => {});
   }

@@ -1536,6 +1536,12 @@
           "default": false,
           "description": "Capture viewport-sized steps instead of one full-page image."
         },
+        "maxSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 40,
+          "description": "Most scroll steps visual.stepped compares; a longer page gets visual/steps-truncated."
+        },
         "blankBandRatio": {
           "type": "number",
           "minimum": 0,

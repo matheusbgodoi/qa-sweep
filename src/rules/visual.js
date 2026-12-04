@@ -14,6 +14,12 @@ export const VISUAL_RULES = Object.freeze({
     severity: "info",
     help: "No baseline existed; the current screenshot was saved as one.",
   },
+  "visual/steps-truncated": {
+    severity: "warning",
+    help:
+      "With `visual.stepped`, the page takes more scroll steps than `visual.maxSteps`: the steps past the limit " +
+      "were neither captured nor compared, so that part of the page was NOT audited. Raise `visual.maxSteps`.",
+  },
   "visual/blank-capture": {
     severity: "warning",
     help:
