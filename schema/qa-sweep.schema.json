@@ -453,6 +453,12 @@
       "minimum": 1,
       "default": 16
     },
+    "minTextFontPx": {
+      "type": "number",
+      "minimum": 1,
+      "default": 12,
+      "description": "Visible text below this size in CSS px on touch profiles is reported as layout/tiny-text (info)."
+    },
     "stripUpgradeInsecureRequests": {
       "type": "boolean",
       "default": true

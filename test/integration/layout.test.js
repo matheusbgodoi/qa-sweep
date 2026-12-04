@@ -106,6 +106,17 @@ describe("layout: planted defects", () => {
     assert.deepEqual(rulesOf(phone), ["layout/horizontal-scroll", "layout/overflow"], describeRow(phone));
   });
 
+  it("reports text below minTextFontPx on touch profiles, not decorative aria-hidden or SVG text (D82)", async () => {
+    const rows = await sweep(["/layout/tiny-text"]);
+    const phone = rowFor(rows, { route: "/layout/tiny-text", profile: PHONE.name });
+    const tiny = phone.findings.filter((f) => f.rule === "layout/tiny-text");
+    assert.equal(tiny.length, 1, describeRow(phone));
+    assert.equal(tiny[0].severity, "info");
+    assert.match(tiny[0].message, /text below 12px: p\.note «Illustrative example.*» 9px/);
+    const desktop = rowFor(rows, { route: "/layout/tiny-text", profile: LAPTOP.name });
+    assert.ok(!desktop.findings.some((f) => f.rule === "layout/tiny-text"), describeRow(desktop));
+  });
+
   it("reports a card half-cut by its parent (layout/clipped-by-parent)", async () => {
     const rows = await sweep(["/layout/half-clipped"]);
     for (const row of rows) {

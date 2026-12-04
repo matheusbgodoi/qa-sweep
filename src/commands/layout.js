@@ -305,6 +305,7 @@ function probeOptions(config) {
     minTapTarget: config.minTapTarget,
     minTapTargetAA: config.minTapTargetAA,
     minInputFontPx: config.minInputFontPx,
+    minTextFontPx: config.minTextFontPx,
     controlSelector: CONTROL_SELECTOR,
     valuePattern: VALUE_PATTERN,
     labelMax: LABEL_MAX,

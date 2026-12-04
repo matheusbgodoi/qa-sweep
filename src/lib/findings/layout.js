@@ -16,6 +16,7 @@ const CAPS = {
   "layout/tap-target": 10,
   "layout/tap-target-advisory": 10,
   "layout/ios-input-zoom": 8,
+  "layout/tiny-text": 6,
 };
 const DEFAULT_CAP = 6;
 
@@ -175,6 +176,7 @@ function touchFindings(m, fixedLayerMaxRatio) {
       (t) => `below the advisory tap size: ${t.target} ${t.w}x${t.h}`,
     ),
     ...each(m.iosZoomInputs, "layout/ios-input-zoom", (t) => `iOS zooms on focus (font < 16px): ${t.target} ${t.px}px`),
+    ...each(m.tinyText, "layout/tiny-text", (t) => `text below ${t.min}px: ${t.target} ${t.px}px`),
     ...each(m.overlapping, "layout/overlapping-targets", (t) => `tapping ${t.target} hits ${t.other}`),
     ...fixedLayerFindings(m.layers, fixedLayerMaxRatio),
   ];

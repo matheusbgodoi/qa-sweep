@@ -28,6 +28,10 @@ export const LAYOUT_RULES = Object.freeze({
     severity: "warning",
     help: "A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed.",
   },
+  "layout/tiny-text": {
+    severity: "info",
+    help: "Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Decorative `aria-hidden` mockups and SVG text are not judged.",
+  },
   "layout/covered-by-fixed-bar": {
     severity: "error",
     help: "A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable.",

@@ -38,6 +38,7 @@ Every finding carries a rule id. Change a rule's severity, or turn it off, with 
 | `layout/tap-target` | warning | A control on a touch profile is smaller than 24 px (WCAG 2.5.8, `minTapTargetAA`) and too close to another target for the spacing exception. |
 | `layout/tap-target-advisory` | info | A control on a touch profile passes WCAG 2.5.8 but is smaller than the advisory size (`minTapTarget`, 44 px: Apple HIG / WCAG 2.5.5 AAA). |
 | `layout/ios-input-zoom` | warning | A text field uses a font smaller than 16 px; iOS Safari zooms in on focus and stays zoomed. |
+| `layout/tiny-text` | info | Visible text on a touch profile is smaller than `minTextFontPx` (12 px): hard to read on a phone without zooming. Decorative `aria-hidden` mockups and SVG text are not judged. |
 | `layout/covered-by-fixed-bar` | error | A control is still under a fixed/sticky bottom bar with the page scrolled to the end — unreachable. |
 | `layout/obscured-control` | error | A hit-test at the centre of a control lands on a fixed, sticky or positioned layer (banner, floating button, badge) that scrolling cannot move away. |
 | `layout/invisible-cover` | info | The hit-test at the centre of a control lands on an element nobody sees (opacity 0 on it or an ancestor, e.g. a faded-out menu or language select). It does not hide the control, but a tap there reaches the invisible element: check that it has pointer-events: none or is removed when hidden. |

@@ -536,6 +536,7 @@ A complete, commented-by-example config: [examples/qa-sweep.config.json](example
 | `minTapTarget` | `44` | Advisory tap target in CSS px on touch profiles (reported as info). |
 | `minTapTargetAA` | `24` | WCAG 2.5.8 minimum in CSS px on touch profiles (warning, with the spacing exception). |
 | `minInputFontPx` | `16` | Below this, iOS zooms into a focused field. |
+| `minTextFontPx` | `12` | Visible text below this on touch profiles is `layout/tiny-text` (info); `aria-hidden` mockups and SVG text are skipped. |
 | `ignoreSelectors` | `.sr-only`, `[data-sr-only]`, `.visually-hidden` | Never measured. |
 | `proseSelectors` | `p`, `li`, `blockquote`, `td` | Containers whose text decides whether an inline link is in running text (a word, not a tap target): the container must hold ≥ 2.5× the link's text, so a lone `li > a` in a nav is still checked. |
 | `localStorage` | `{}` | Keys set before every page load (dismiss cookie banners, onboarding). |

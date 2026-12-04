@@ -11,13 +11,14 @@ export const CONTROL_SELECTOR =
 
 /**
  * @param {{ ignoreSelectors: string[], proseSelectors: string[], minTapTarget: number, minTapTargetAA: number,
- *   minInputFontPx: number, controlSelector: string, valuePattern: string }} options
+ *   minInputFontPx: number, minTextFontPx: number, controlSelector: string, valuePattern: string }} options
  */
 export function measureLayout(options) {
   const dom = window.__qaSweepDom;
   const layout = window.__qaSweepLayout;
   if (!dom || !layout) throw new Error("qa-sweep in-page helpers missing");
   const { ignoreSelectors, proseSelectors, minTapTarget, minTapTargetAA, minInputFontPx, controlSelector } = options;
+  const minTextFontPx = options.minTextFontPx ?? 12;
   const root = document.documentElement;
   const vw = root.clientWidth;
   const vh = root.clientHeight;
@@ -252,6 +253,23 @@ export function measureLayout(options) {
   }
 
   const byExcess = (a, b) => b.excess - a.excess;
+  /* ── tiny text: visible text in this viewport below minTextFontPx (decorative aria-hidden and SVG text excluded) ─ */
+  const tinyText = [];
+  const judged = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode() && tinyText.length < 20) {
+    const el = walker.currentNode.parentElement;
+    if (!el || judged.has(el) || walker.currentNode.data.trim().length < 2) continue;
+    judged.add(el);
+    if (el.closest("svg, script, style, noscript, [aria-hidden='true']")) continue;
+    const px = Number.parseFloat(getComputedStyle(el).fontSize);
+    if (!px || px >= minTextFontPx) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= vh || isOutsideX(rect) || rect.width < 1 || rect.height < 1) continue;
+    if (isScreenReaderOnly(el) || dom.isInvisible(el)) continue;
+    tinyText.push({ target: label(el), px: Math.round(px * 10) / 10, min: minTextFontPx });
+  }
+
   return {
     vw,
     vh,
@@ -265,6 +283,7 @@ export function measureLayout(options) {
     smallTargets,
     advisoryTargets,
     iosZoomInputs,
+    tinyText,
     coveredByBar,
     bottomBar: bottomBar ? bottomBar.target : null,
     clippedText,
