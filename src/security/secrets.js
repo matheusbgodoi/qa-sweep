@@ -87,22 +87,49 @@ export function scanForSecrets(text, file) {
 }
 
 /**
+ * The start of a provider-prefixed key with fewer characters than the full
+ * pattern needs: what is left after page text was cut (a 200-character
+ * console line, a 32-character label). A digit must follow soon, so words such
+ * as npm_package_version stay. Used for redaction only, never reported.
+ */
+const CUT_KEY =
+  /\b(?:(?:ghp|gho|ghu|ghs|ghr)_|github_pat_|npm_|(?:sk|rk)_live_|sk_test_|sk-ant-api03-|sk-proj-|xox[baprs]-|SG\.)(?=[A-Za-z]{0,11}[0-9])[A-Za-z0-9]{6,}[A-Za-z0-9_-]*|\b(?:AKIA|ASIA)(?=[A-Z]{0,7}[0-9])[0-9A-Z]{8,}/g;
+const AWS_KEY_ID = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
+
+/**
  * `text` with every credential the scanner recognises replaced by its
- * redacted form. Other findings copy page text (a console error that prints
- * the key an SDK failed with): this keeps them from printing the value. Pure.
+ * redacted form, plus the AWS secret access key next to a key id and the
+ * remains of a key cut by a truncation. Other findings copy page text (a
+ * console error that prints the key an SDK failed with): this keeps them from
+ * printing the value. Pure.
  *
  * @param {string} text
  */
 export function redactSecrets(text) {
-  const hits = scanForSecrets(text, "");
+  const spans = [
+    ...scanForSecrets(text, "").map((hit) => ({ offset: hit.offset, length: hit.length })),
+    ...awsSecretSpans(text),
+  ].sort((a, b) => a.offset - b.offset);
   let out = text;
   let end = Number.POSITIVE_INFINITY;
-  for (const hit of hits.reverse()) {
-    if (hit.offset + hit.length > end) continue; // overlaps a hit already replaced
-    out = `${out.slice(0, hit.offset)}${hit.redacted}${out.slice(hit.offset + hit.length)}`;
-    end = hit.offset;
+  for (const span of spans.reverse()) {
+    if (span.offset + span.length > end) continue; // overlaps a span already replaced
+    out = `${out.slice(0, span.offset)}${redact(out.slice(span.offset, span.offset + span.length))}${out.slice(span.offset + span.length)}`;
+    end = span.offset;
   }
-  return out;
+  return out.replace(CUT_KEY, (value) => redact(value));
+}
+
+/** 40-character AWS secret access keys within AWS_SECRET_DISTANCE of an AKIA/ASIA key id. */
+function awsSecretSpans(text) {
+  const spans = [];
+  const secret = new RegExp(AWS_SECRET.source, "g");
+  for (const id of String(text).matchAll(AWS_KEY_ID)) {
+    const start = Math.max(0, id.index - AWS_SECRET_DISTANCE);
+    const nearby = text.slice(start, id.index + id[0].length + AWS_SECRET_DISTANCE);
+    for (const match of nearby.matchAll(secret)) spans.push({ offset: start + match.index, length: match[0].length });
+  }
+  return spans;
 }
 
 /**

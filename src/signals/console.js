@@ -5,6 +5,7 @@
  */
 import { consoleFinding } from "../lib/findings/page.js";
 import { isFirstParty } from "../lib/urls.js";
+import { redactSecrets } from "../security/secrets.js";
 
 const MAX_TEXT = 200;
 /** Chromium's error for a request qa-sweep aborted itself (network.block / blockThirdParty): not the page's fault. */
@@ -28,12 +29,15 @@ export function listenForPageErrors(page, onError) {
     const text = message.text();
     // Chromium's "Failed to load resource" line does not say which resource.
     const withUrl = /^Failed to load resource/.test(text) && url ? `${text} (${url})` : text;
-    onError({ text: withUrl.slice(0, MAX_TEXT), url });
+    onError({ text: shorten(withUrl), url });
   });
   page.on("pageerror", (error) => {
-    onError({ text: `pageerror: ${String(error).slice(0, MAX_TEXT)}`, url: scriptUrlOf(error) });
+    onError({ text: `pageerror: ${shorten(String(error))}`, url: scriptUrlOf(error) });
   });
 }
+
+/** Redacted BEFORE the cut: a key that straddles it would no longer match a full pattern. */
+const shorten = (text) => redactSecrets(text).slice(0, MAX_TEXT);
 
 /** The first http(s) URL in an error's stack: the script that threw. */
 function scriptUrlOf(error) {

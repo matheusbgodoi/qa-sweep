@@ -88,6 +88,15 @@ describe("console signal", () => {
     assert.match(kept.message, /Content Security Policy/);
   });
 
+  it("redacts a key before the 200-character cut, so a key straddling it is not printed", async () => {
+    const token = ["ghp_", "aB3dE5fG7hJ9kL1mN3pQ", "5sT7uV9wX1yZ2zA4"].join("");
+    const page = fakePage();
+    const signals = await attachSignals(page, ctx(mergeConfig({ baseUrl: BASE })), { only: ["console"] });
+    page.consoleError(`${"x".repeat(180)} token ${token}`);
+    const [reported] = await signals.collect();
+    assert.ok(!reported.message.includes(token.slice(4, 12)), reported.message);
+  });
+
   it("keeps a frame-ancestors refusal: the embedding page gets no violation event for it", () => {
     const refusal =
       "Framing 'https://maps.vendor.invalid/' violates the following Content Security Policy directive: \"frame-ancestors 'none'\". The request has been blocked.";

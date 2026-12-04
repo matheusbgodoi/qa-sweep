@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { redact, scanForSecrets, secretFinding } from "../../src/security/secrets.js";
+import { redact, redactSecrets, scanForSecrets, secretFinding } from "../../src/security/secrets.js";
 
 const join = (...parts) => parts.join("");
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -98,6 +98,31 @@ describe("redaction", () => {
     }
     assert.ok(findings.every((f) => f.rule === "security/secret-in-bundle"));
     assert.match(findings[0].message, /rotate it/);
+  });
+});
+
+describe("redactSecrets", () => {
+  it("redacts the AWS secret access key next to a key id, not only the id", () => {
+    const keyId = join("AKIA", "Z7QW3RTY5UIO2PAS");
+    const secret = join("Zq8vB3nL5m", "K2pR7tX9wY", "4cH6jF1dG0", "sA3eU8iO2u");
+    const out = redactSecrets(`auth failed ${keyId} secret=${secret} region=eu`);
+    assert.ok(!out.includes(keyId), out);
+    assert.ok(!out.includes(secret.slice(4, -4)), out);
+    assert.match(out, /region=eu$/);
+  });
+
+  it("redacts a key cut by a truncation (the rest of its length is missing)", () => {
+    const token = POSITIVES["GitHub token"];
+    for (const cut of [token.slice(0, 24), `«${token.slice(0, 28)}»`, `${token.slice(0, 35)} ‖ next error`]) {
+      const out = redactSecrets(`console: request failed with ${cut}`);
+      assert.ok(!out.includes(token.slice(4, 20)), out);
+    }
+    const stripe = POSITIVES["Stripe live secret key"].slice(0, 20);
+    assert.ok(!redactSecrets(`key ${stripe}`).includes(stripe.slice(8)), "a cut Stripe key");
+  });
+
+  it("leaves ordinary words with a token-like start alone", () => {
+    for (const text of ["npm_package_version", "sk-ant", "ghp_", "SG.label"]) assert.equal(redactSecrets(text), text);
   });
 });
 
