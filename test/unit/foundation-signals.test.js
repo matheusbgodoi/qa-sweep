@@ -66,6 +66,28 @@ describe("console signal", () => {
     assert.deepEqual([firstParty, thirdParty], [[], []]);
   });
 
+  it("leaves CSP violations to the csp-violations signal unless security.cspViolations is off", async () => {
+    const CSP_MESSAGES = [
+      "Loading the script 'https://analytics.example.invalid/script.js' violates the following Content Security Policy directive: \"script-src 'self'\". The action has been blocked.",
+      "Refused to load the script 'https://analytics.example.invalid/script.js' because it violates the following Content Security Policy directive: \"script-src 'self'\".",
+      "Refused to load https://analytics.example.invalid/script.js because it does not appear in the script-src directive of the Content Security Policy.",
+      "Refused to execute a script because its hash, its nonce, or 'unsafe-inline' does not appear in the script-src directive of the Content Security Policy.",
+    ];
+    const run = async (cspViolations) => {
+      const page = fakePage();
+      const config = mergeConfig({ baseUrl: BASE, security: { cspViolations } });
+      const signals = await attachSignals(page, ctx(config), { only: ["console"] });
+      for (const text of CSP_MESSAGES) page.consoleError(text);
+      page.consoleError("real boom");
+      return signals.collect();
+    };
+    const [reported] = await run(true);
+    assert.equal(reported.message.includes("Content Security Policy"), false, reported.message);
+    assert.match(reported.message, /real boom/);
+    const [kept] = await run(false);
+    assert.match(kept.message, /Content Security Policy/);
+  });
+
   it("reports third-party errors at console.thirdParty, or not at all with off", async () => {
     const run = async (thirdParty) => {
       const page = fakePage();

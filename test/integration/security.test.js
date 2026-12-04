@@ -97,6 +97,13 @@ describe("security: CSP", () => {
       assert.equal(blocked.severity, "error");
       const reportOnly = row.findings.find((f) => f.rule === "security/csp-report-only");
       assert.equal(reportOnly?.target, `connect-src ${server.baseUrl}`, engine);
+      const console = row.findings.filter((f) => /^page\/.*console-error$/.test(f.rule));
+      assert.ok(
+        console.every(
+          (f) => !/violates the following Content Security Policy|of the Content Security Policy/.test(f.message),
+        ),
+        `${engine}: the violation is reported once, not again as a console error: ${JSON.stringify(console)}`,
+      );
     }
   });
 

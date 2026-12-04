@@ -9,6 +9,8 @@ import { isFirstParty } from "../lib/urls.js";
 const MAX_TEXT = 200;
 /** Chromium's error for a request qa-sweep aborted itself (network.block / blockThirdParty): not the page's fault. */
 const BLOCKED_BY_QA_SWEEP = /net::ERR_BLOCKED_BY_CLIENT/;
+/** The browser's console line for a CSP violation (Chromium and WebKit wordings). */
+const CSP_VIOLATION = /(violates the following Content Security Policy|of the Content Security Policy)/i;
 
 /**
  * Calls `onError({ text, url })` for every console error and uncaught
@@ -43,14 +45,20 @@ function scriptUrlOf(error) {
  * itself) are first-party. Pure.
  *
  * @param {Array<{ text: string, url: string }>} entries
- * @param {{ baseUrl: string, ignore?: string[], firstPartyOrigins?: string[] }} options
+ * `dropCspViolations`: the csp-violations signal reports them (security/csp-blocked), once per directive and origin.
+ *
+ * @param {{ baseUrl: string, ignore?: string[], firstPartyOrigins?: string[], dropCspViolations?: boolean }} options
  */
-export function classifyConsoleErrors(entries, { baseUrl, ignore = [], firstPartyOrigins = [] }) {
+export function classifyConsoleErrors(
+  entries,
+  { baseUrl, ignore = [], firstPartyOrigins = [], dropCspViolations = false },
+) {
   const patterns = ignore.map((pattern) => new RegExp(pattern));
   const firstParty = [];
   const thirdParty = [];
   for (const entry of entries) {
     if (BLOCKED_BY_QA_SWEEP.test(entry.text) || patterns.some((re) => re.test(entry.text))) continue;
+    if (dropCspViolations && CSP_VIOLATION.test(entry.text)) continue;
     const ours = !entry.url || !/^https?:/.test(entry.url) || isFirstParty(entry.url, baseUrl, firstPartyOrigins);
     (ours ? firstParty : thirdParty).push(entry.text);
   }
@@ -71,6 +79,7 @@ export const consoleSignal = {
           baseUrl: ctx.baseUrl,
           ignore: config.console?.ignore ?? [],
           firstPartyOrigins: [...(config.network?.allowOrigins ?? []), ...(config.security?.firstPartyOrigins ?? [])],
+          dropCspViolations: config.security?.cspViolations !== false,
         });
         const findings = [];
         if (firstParty.length) findings.push(consoleFinding(firstParty));
