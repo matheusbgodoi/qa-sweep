@@ -6,7 +6,7 @@ import {
   loadPlaywright,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { diffTextFragments, failureMessage, notAuditedFinding } from "../lib/findings.js";
+import { capFindings, diffTextFragments, failureMessage, notAuditedFinding } from "../lib/findings.js";
 import { viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
@@ -84,12 +84,11 @@ function describeDiff(baseline, candidate, config) {
   if (baseline.failure || candidate.failure)
     return [finding("run/failed", `${baseline.failure ?? ""} ${candidate.failure ?? ""}`.trim())];
   const { removed, added } = diffTextFragments(baseline.blocks, candidate.blocks);
-  const list = (rule, sign, items) => [
-    ...items.slice(0, MAX_LISTED).map((t) => finding(rule, `${sign} ${t.slice(0, 140)}`, { target: t.slice(0, 80) })),
-    ...(items.length > MAX_LISTED
-      ? [finding(rule, `… and ${items.length - MAX_LISTED} more`, { target: "more" })]
-      : []),
-  ];
+  const list = (rule, sign, items) =>
+    capFindings(
+      items.map((t) => finding(rule, `${sign} ${t.slice(0, 140)}`, { target: t.slice(0, 80) })),
+      MAX_LISTED,
+    );
   return [
     ...list("content/removed", "REMOVED −", removed),
     ...list("content/added", "ADDED +", added),

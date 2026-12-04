@@ -1,6 +1,6 @@
 /** Pure functions that turn layout measurements into findings (unit-tested without Playwright). */
 import { finding } from "../rules.js";
-import { consoleFinding } from "./page.js";
+import { capFindings, consoleFinding } from "./page.js";
 
 export const DEFAULT_FIXED_LAYER_MAX_RATIO = 0.35;
 /** One fixed layer covering more than this share of the viewport is reported on its own (G131). */
@@ -9,7 +9,7 @@ export const SINGLE_LAYER_MAX_RATIO = 0.25;
 const WIDE_LAYER_RATIO = 0.6;
 /** A pinned bar may move by this much between scroll stops (sub-pixel and rounding noise). */
 const DRIFT_PX = 2;
-/** Per row, at most this many findings of one rule; the rest is summarised as `… +N more`. */
+/** Per row, at most this many findings of one rule; the last one kept says how many more there were. */
 const CAPS = {
   "layout/overflow": 6,
   "layout/clipped-by-parent": 4,
@@ -97,11 +97,7 @@ function capPerRule(findings) {
     if (!byRule.has(f.rule)) byRule.set(f.rule, []);
     byRule.get(f.rule).push(f);
   }
-  return [...byRule].flatMap(([rule, list]) => {
-    const cap = CAPS[rule] ?? DEFAULT_CAP;
-    if (list.length <= cap) return list;
-    return [...list.slice(0, cap), finding(rule, `… +${list.length - cap} more`, { target: "more" })];
-  });
+  return [...byRule].flatMap(([rule, list]) => capFindings(list, CAPS[rule] ?? DEFAULT_CAP));
 }
 
 /** One finding per measured item; the item's label is the stable target. */

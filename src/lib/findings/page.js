@@ -18,6 +18,23 @@ export function consoleFinding(errors, { thirdParty = false, severity } = {}) {
 }
 
 /**
+ * The first `cap` findings of one rule; the last one kept says how many were
+ * left out. Never a placeholder finding: it would count in the totals, share
+ * one fingerprint across runs and show up as a target named "more".
+ *
+ * @param {import("../rules.js").Finding[]} findings all of one rule
+ * @param {number} cap
+ * @returns {import("../rules.js").Finding[]}
+ */
+export function capFindings(findings, cap) {
+  if (findings.length <= cap) return findings;
+  const kept = findings.slice(0, cap);
+  const last = kept[cap - 1];
+  const note = `(+${findings.length - cap} more of this rule on this screen, not listed)`;
+  return [...kept.slice(0, -1), { ...last, message: `${last.message} ${note}` }];
+}
+
+/**
  * The single finding of a row whose screen was not the one requested.
  *
  * @param {{ reason: string | null, detail: string }} verdict a ScreenVerdict from src/lib/screen.js

@@ -69,12 +69,18 @@ describe("layoutFindings: scroll stops", () => {
     );
   });
 
-  it("summarises a capped list as one `… +N more` finding instead of dropping it silently", () => {
+  it("notes how many a capped list left out on its last finding, without a placeholder finding", () => {
     const smallTargets = Array.from({ length: 13 }, (_, i) => ({ target: `a.link-${i}`, w: 16, h: 16 }));
     const findings = layoutFindings(result([stop(0, { smallTargets })]));
-    assert.equal(findings.length, 11);
-    assert.deepEqual(pick(findings.slice(-1)), [{ rule: "layout/tap-target", message: "… +3 more", target: "more" }]);
-    assert.equal(findings.at(-1).severity, "warning");
+    assert.equal(findings.length, 10, "only real targets: totals, fingerprints and target groups never see a 'more'");
+    assert.ok(findings.every((f) => f.target !== "more"));
+    assert.deepEqual(pick(findings.slice(-1)), [
+      {
+        rule: "layout/tap-target",
+        message: "tap target too small: a.link-9 16x16 (+3 more of this rule on this screen, not listed)",
+        target: "a.link-9",
+      },
+    ]);
   });
 
   it("splits WCAG 2.5.8 failures (warning) from the advisory size (info), on touch profiles only", () => {
