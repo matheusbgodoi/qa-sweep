@@ -144,6 +144,12 @@ describe("top-level error handling (D56)", () => {
     assert.match(debug.lines.join("\n"), /\n\s+at /);
   });
 
+  it("an unknown browser name is a usage error before anything downloads", async () => {
+    const out = capture();
+    assert.equal(await main(["browsers", "firefox"], out), 2);
+    assert.match(out.lines.join("\n"), /Unknown browser\(s\): firefox/);
+  });
+
   it("help documents exit code 3", async () => {
     const out = capture();
     await main(["--help"], out);

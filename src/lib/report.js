@@ -170,7 +170,7 @@ export function finalizeRun(run, { log = console.log, env = process.env, coverag
 
 /** Adds the `run/waiver-expired` notices once per run, as their own section. */
 function recordExpiredWaivers(run, log) {
-  if (run.sections.some((s) => s.command === "run")) return;
+  if (run.sections.some((s) => s.command === "run" && s.name === "waivers")) return;
   const row = expiredWaiversRow(run.config, run.today ?? todayIso());
   if (row) recordSection(run, { command: "run", name: "waivers", title: "Waivers", rows: [row] }, log);
 }

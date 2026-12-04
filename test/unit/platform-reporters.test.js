@@ -322,3 +322,34 @@ describe("HTML safety and defaults (D69)", () => {
     assert.doesNotMatch(html, /checks need attention/);
   });
 });
+
+describe("HTML by rule (G129, D76)", () => {
+  const footer = (i) => finding("layout/tap-target", `a «Instagram» ${30 + i}×40 px`, { target: "footer a.link" });
+  const rows = Array.from({ length: 12 }, (_, i) =>
+    row([footer(i)], { heading: `/p${i} @ phone (chromium)`, route: `/p${String.fromCharCode(97 + i)}` }),
+  );
+
+  it("groups one shared target across screens under its rule, collapsed, next to the section view", () => {
+    const run = runWith(configIn(), rows);
+    const html = renderHtmlReport(run, { relativize: (p) => p });
+    assert.match(html, /<div data-view="section">/);
+    assert.match(html, /<div data-view="rule" class="hidden">/);
+    assert.equal((html.match(/<details class="rule"/g) ?? []).length, 1);
+    assert.match(html, /layout\/tap-target<\/code> · 12 finding\(s\) on 1 target\(s\)/);
+    assert.match(html, /<details class="target"><summary>footer a\.link — 12 screens<\/summary>/);
+    assert.doesNotMatch(html, /<details class="rule"[^>]* open/, "collapsed by default");
+  });
+
+  it("shows each section's duration", () => {
+    const run = runWith(configIn(), rows);
+    run.sections[0].durationMs = 416_000;
+    assert.match(renderHtmlReport(run, { relativize: (p) => p }), /class="duration"> · 416 s</);
+  });
+
+  it("lists a waiver that matched nothing as stale", () => {
+    const config = configIn({ waivers: [{ rule: "seo/h1", reason: "landing pages use a logo heading" }] });
+    const html = renderHtmlReport(runWith(config, rows), { relativize: (p) => p });
+    assert.match(html, /landing pages use a logo heading/);
+    assert.match(html, /matched nothing \(stale\?\)/);
+  });
+});

@@ -193,7 +193,7 @@ export async function main(
       case "init":
         return runInit({ cwd, force: values.force, log });
       case "browsers":
-        return installBrowsers(args.length ? args : ["chromium", "webkit"], { withDeps: values["with-deps"] });
+        return installBrowsers(browserNames(args), { withDeps: values["with-deps"] });
       case "rules":
         return printRules(log);
       case "merge":
@@ -329,6 +329,15 @@ export function loginOptions(values) {
     timeoutMs,
     scripted: Boolean(values.scripted),
   };
+}
+
+const ENGINES = ["chromium", "webkit"];
+
+/** `qa-sweep browsers [chromium] [webkit]`: both by default; anything else is a usage error. */
+function browserNames(args) {
+  const unknown = args.filter((name) => !ENGINES.includes(name));
+  if (unknown.length) throw new UsageError(`Unknown browser(s): ${unknown.join(", ")}. Use: chromium, webkit`);
+  return args.length ? args : ENGINES;
 }
 
 function installOptions(values) {
