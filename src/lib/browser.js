@@ -150,6 +150,19 @@ export async function createResilientBrowser(engineName, { run, classicScrollbar
   };
 }
 
+/** Requests aborted by network.block / network.blockThirdParty: never someone else's failure. */
+const blockedRequests = new WeakSet();
+
+/**
+ * True when qa-sweep itself aborted `request` (network.block,
+ * network.blockThirdParty): failure listeners must not report it as broken.
+ *
+ * @param {import("playwright").Request} request
+ */
+export function wasBlockedByQaSweep(request) {
+  return blockedRequests.has(request);
+}
+
 /**
  * Creates a context with the QA hygiene every run needs: auth, pre-seeded
  * storage and cookies, same-origin headers, third-party blocking, a fixed
@@ -260,6 +273,7 @@ async function handleRoute(route, rules) {
   if (rules.shouldBlock?.(url)) {
     const blockedOrigin = safeOrigin(url);
     if (blockedOrigin) rules.blocked.add(blockedOrigin);
+    blockedRequests.add(request);
     return route.abort("blockedbyclient").catch(() => {});
   }
   const merged = rules.headers && safeOrigin(url) === rules.origin ? { ...request.headers(), ...rules.headers } : null;

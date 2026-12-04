@@ -6,6 +6,7 @@ import {
   joinUrl,
   mapPool,
   safeOrigin,
+  wasBlockedByQaSweep,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
 import { canonicalRoute, createCrawlFrontier, pathOnBase, resolveOriginAliases, siteRoute } from "../lib/crawl-url.js";
@@ -186,6 +187,7 @@ async function visit(browser, route, config, { guard }) {
   page.on("requestfailed", (request) => {
     const reason = request.failure()?.errorText ?? "failed";
     if (/ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i.test(reason)) return; // navigation away / lazy-load cancel
+    if (wasBlockedByQaSweep(request)) return; // network.block / --block-third-party
     result.failedRequests.push({ type: request.resourceType(), url: request.url(), reason });
   });
   page.on("response", (response) => {

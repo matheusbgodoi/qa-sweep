@@ -2,6 +2,7 @@
  * Failed-requests signal: first-party fetch/XHR calls that answered 4xx/5xx or
  * failed while the screen was measured → page/failed-request (max 10 per row).
  */
+import { wasBlockedByQaSweep } from "../lib/browser.js";
 import { finding } from "../lib/rules.js";
 import { isFirstParty, routeFromUrl, safeOrigin } from "../lib/urls.js";
 
@@ -48,7 +49,7 @@ export const failedRequestsSignal = {
     });
     page.on("requestfailed", (request) => {
       const reason = request.failure()?.errorText ?? "failed";
-      if (!CANCELLED.test(reason) && watched(request)) record(request, reason);
+      if (!CANCELLED.test(reason) && !wasBlockedByQaSweep(request) && watched(request)) record(request, reason);
     });
     return {
       async collect() {

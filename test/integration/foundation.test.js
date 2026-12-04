@@ -464,4 +464,16 @@ describe("context seeding and network blocking", () => {
     assert.deepEqual(row.blockedOrigins, [server.altOrigin]);
     assert.ok(!rulesOf(row).includes("page/third-party-console-error"), "the vendor script never ran");
   });
+
+  it("never reports a request qa-sweep blocked itself as a failed request", async () => {
+    const blocked = configFor({ routes: ["/foundation/third-party"], network: { blockThirdParty: true } });
+    await runLinks(blocked, { log: silent });
+    const links = readJson(blocked, "links");
+    assert.ok(!links.flatMap(rulesOf).includes("links/failed-request"), JSON.stringify(links.map((r) => r.findings)));
+
+    const config = configFor({ routes: ["/foundation/fetch-fail"], network: { block: ["/api/fail"] } });
+    await runLayout(config, { log: silent });
+    const [row] = readJson(config, "layout-chromium");
+    assert.ok(!rulesOf(row).includes("page/failed-request"), JSON.stringify(row.findings));
+  });
 });
