@@ -115,6 +115,13 @@ describe("layout: planted defects", () => {
     }
   });
 
+  it("reports every touching label-wrapped chip under 24 px (its own label text is not an occluder)", async () => {
+    const rows = await sweep(["/layout/label-chips"]);
+    const phone = rowFor(rows, { route: "/layout/label-chips", profile: PHONE.name });
+    const small = findingsOf(phone, "layout/tap-target").map((f) => f.target.split(" ")[0]);
+    assert.deepEqual(small, ["input#c-XS", "input#c-S", "input#c-M", "input#c-L", "input#c-XL"], describeRow(phone));
+  });
+
   it("checks nav links in list items (WCAG 2.5.8) but not a link inside a sentence", async () => {
     const rows = await sweep(["/layout/nav-li-links"]);
     const phone = rowFor(rows, { route: "/layout/nav-li-links", profile: PHONE.name });

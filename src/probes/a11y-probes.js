@@ -108,9 +108,18 @@ export function reflowOverflow() {
     cut: [],
   };
   if (result.horizontal) {
+    // A fixed element (a parked drawer) or one inside a horizontally clipping or scrolling box never widens the page.
+    const widensPage = (el) => {
+      for (let node = el; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.position === "fixed") return false;
+        if (node !== el && ["hidden", "clip", "auto", "scroll"].includes(style.overflowX)) return false;
+      }
+      return true;
+    };
     // Document order puts containers first: the outermost element that sticks out is the culprit.
     const widest = [...(document.body?.querySelectorAll("*") ?? [])].find(
-      (el) => el.getBoundingClientRect().right > vw + 1 && !dom.isInvisible(el),
+      (el) => el.getBoundingClientRect().right > vw + 1 && !dom.isInvisible(el) && widensPage(el),
     );
     result.widest = widest ? dom.label(widest, { classes: 2, text: 24 }) : null;
     return result;

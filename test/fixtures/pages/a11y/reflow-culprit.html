@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow culprit after a drawer and a ticker</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  /* Parked off-canvas: fixed, so it never widens the document. */
+  .drawer { position: fixed; top: 0; right: 0; width: 280px; height: 100vh; transform: translateX(100%); background: #fff; }
+  /* Its track is wider than the page but clipped by its parent. */
+  .ticker { overflow: hidden; }
+  .ticker .track { width: 2000px; }
+  /* The real culprit: a wide table in the content. */
+  .prices { width: 600px; }
+  main { padding: 0 8px; }
+</style></head>
+<body>
+<header><nav class="drawer">Menu links</nav><div class="ticker"><div class="track">News ticker text</div></div></header>
+<main><h1>Prices</h1><table class="prices"><tr><td>Wide pricing table</td></tr></table></main>
+</body></html>

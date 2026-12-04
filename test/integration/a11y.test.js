@@ -365,6 +365,12 @@ describe("a11y check", () => {
     );
   });
 
+  it("names the element that widens the page, not a fixed drawer or a clipped track before it", async () => {
+    const config = configFor({ routes: ["/a11y/reflow-culprit"], profiles: { a11y: [PHONE] }, a11y: { reflow: true } });
+    const [reflow] = ofRule(await a11yFindings(config), "a11y/reflow");
+    assert.match(reflow?.message ?? "", /widest is table\.prices/);
+  });
+
   it("walks the keyboard at narrow viewports on the first profile (D1, D70)", async () => {
     const config = configFor({
       routes: ["/a11y/collapsed-nav-640"],

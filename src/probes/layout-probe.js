@@ -145,10 +145,12 @@ export function measureLayout(options) {
     "image",
   ]);
   /** The area that answers a tap: a small input inside a bigger <label> has the label's. */
-  const tapRectOf = (el, rect) => {
-    const labelRect = el.tagName === "INPUT" ? el.closest("label")?.getBoundingClientRect() : null;
-    if (!labelRect || labelRect.width * labelRect.height <= rect.width * rect.height) return rect;
-    return labelRect;
+  /** What a tap on the control hits: the wrapping <label> of an input when it is larger, else the control. */
+  const tapAreaOf = (el, rect) => {
+    const wrapper = el.tagName === "INPUT" ? el.closest("label") : null;
+    const labelRect = wrapper?.getBoundingClientRect();
+    if (!labelRect || labelRect.width * labelRect.height <= rect.width * rect.height) return { area: el, rect };
+    return { area: wrapper, rect: labelRect };
   };
   const targets = [];
   const iosZoomInputs = [];
@@ -164,7 +166,7 @@ export function measureLayout(options) {
 
     // A link inside running text is a word, not a standalone tap target (WCAG 2.5.8 inline exception).
     const inline = style.display === "inline" && layout.inRunningText(el, { prose });
-    targets.push({ el, rect: tapRectOf(el, rect), inline });
+    targets.push({ el, ...tapAreaOf(el, rect), inline });
 
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
       const type = (el.getAttribute("type") || "text").toLowerCase();
@@ -201,7 +203,8 @@ export function measureLayout(options) {
     const bottom = Math.min(other.rect.bottom, centre.y + radius);
     if (right < left || bottom < top) return false;
     const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-    return Boolean(hit) && !other.el.contains(hit) && !hit.contains(other.el);
+    // The label text of a label-wrapped input is part of its tap area, not something above it.
+    return Boolean(hit) && !other.area.contains(hit) && !hit.contains(other.el);
   };
   /** A 24 px circle centred on an undersized target touches no other target and no other undersized circle. */
   const isSpaced = (t) => {
