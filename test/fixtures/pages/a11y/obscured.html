@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticky banner over focused controls</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  main { padding-bottom: 60vh; }
+  .spacer { height: 150vh; }
+  .tall { min-height: 100px; }
+  .banner { position: fixed; left: 0; right: 0; bottom: 0; height: 75vh; background: #222; color: #fff; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Long page</h1>
+  <p><a href="#top">Top link</a></p>
+  <div class="spacer"></div>
+  <p><button type="button" id="hidden-one">Covered button</button></p>
+</main>
+<div class="banner" role="region" aria-label="Cookie notice"><p>We use cookies.</p></div>
+</body></html>

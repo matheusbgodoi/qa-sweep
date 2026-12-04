@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shadow DOM toolbar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+</style></head>
+<body><main>
+  <h1>Toolbar in a web component</h1>
+  <p><a href="#before">Before the component</a></p>
+  <x-toolbar></x-toolbar>
+  <p><a href="#after">After the component</a></p>
+</main>
+<script>
+  customElements.define("x-toolbar", class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = '<style>button{min-height:44px;padding:0 12px;font-size:16px}button:focus-visible{outline:3px solid #1a5fb4;outline-offset:2px}</style>' +
+        '<button>Cut</button> <button>Copy</button> <button>Paste</button>';
+    }
+  });
+</script></body></html>

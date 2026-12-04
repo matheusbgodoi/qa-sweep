@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change on focus</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  [role=dialog] { border: 2px solid #333; padding: 8px; }
+</style></head>
+<body><main>
+  <h1>Things that happen on focus</h1>
+  <p><a href="#help" id="help">Help</a></p>
+  <div role="dialog" aria-label="Promotion" id="promo" hidden><p>Subscribe to our newsletter!</p></div>
+  <p><button type="button" id="go">Continue</button></p>
+</main>
+<script>
+  document.getElementById("help").addEventListener("focus", () => { document.getElementById("promo").hidden = false; });
+  document.getElementById("go").addEventListener("focus", () => { location.href = "/a11y/change-target"; });
+</script></body></html>

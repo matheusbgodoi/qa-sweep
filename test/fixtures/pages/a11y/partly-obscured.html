@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side panel over a focused control</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { padding: 16px 20px; }
+  .wide { display: block; width: 600px; min-height: 44px; font-size: 16px; color: #111; background: #fff; border: 1px solid #555; }
+  .wide:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  /* Covers x ≥ 220px: the middle and right sample columns of the 600px button, not the left one. */
+  .panel { position: fixed; top: 0; bottom: 0; left: 220px; right: 0; background: #222; color: #fff; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Settings</h1>
+  <button type="button" class="wide" id="save">Save all settings</button>
+</main>
+<aside class="panel" aria-label="Help panel"><p>Help</p></aside>
+</body></html>

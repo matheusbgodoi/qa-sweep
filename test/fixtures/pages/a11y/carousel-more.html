@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testimonials carousel</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; width: 320px; }
+  .slide { flex: 0 0 100%; scroll-snap-align: start; padding: 16px; border: 1px solid #999; }
+</style></head>
+<body><main>
+  <h1>What customers say</h1>
+  <div class="track" role="region" aria-label="Testimonials">
+    <div class="slide"><p>Great tool.</p><button class="more">Read more</button></div>
+    <div class="slide"><p>Saved us hours.</p><button class="more">Read more</button></div>
+    <div class="slide"><p>Clear reports.</p><button class="more">Read more</button></div>
+    <div class="slide"><p>Fast setup.</p><button class="more">Read more</button></div>
+    <div class="slide"><p>Works in CI.</p><button class="more">Read more</button></div>
+  </div>
+  <p><a href="#faq">FAQ</a> · <a href="#footer">Footer</a></p>
+</main></body></html>

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text spacing with child text</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  .chip { height: 18px; line-height: 18px; overflow: hidden; width: 260px; font-size: 14px; }
+</style></head>
+<body><main>
+  <h1>Chips with fixed height</h1>
+  <!-- One 18px line fits each chip; WCAG spacing makes the line 21px tall, so both clip. -->
+  <div class="chip" id="a">Direct text</div>
+  <div class="chip" id="b"><span>Text in a span</span></div>
+</main></body></html>

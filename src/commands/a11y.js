@@ -1,4 +1,4 @@
-import { runAxe } from "../lib/axe.js";
+import { colorContrastTargets, darkOnlyContrast, runAxe } from "../lib/axe.js";
 import {
   assertServerReachable,
   createQaContext,
@@ -10,25 +10,49 @@ import {
   progressLogger,
 } from "../lib/browser.js";
 import { runCheck } from "../lib/command.js";
-import { failedFinding, notAuditedFinding } from "../lib/findings.js";
-import { imagesDiffer } from "../lib/image-diff.js";
+import { failedFinding, failureMessage, notAuditedFinding } from "../lib/findings.js";
 import { preflightStyles } from "../lib/preflight.js";
 import { A11Y_PROFILES, viewportContextOptions } from "../lib/profiles.js";
 import { recordSection } from "../lib/report.js";
 import { finding } from "../lib/rules.js";
 import { openScreen } from "../lib/screen.js";
-import { clippedTextBoxes, inspectFocus, runningMotion, TEXT_SPACING_CSS } from "../probes/a11y-probes.js";
+import { clippedTextBoxes, reflowOverflow, runningMotion, TEXT_SPACING_CSS } from "../probes/a11y-probes.js";
+import {
+  labelsAndIds,
+  nonSemanticCandidates,
+  sampleAutoplay,
+  startAutoplaySampling,
+} from "../probes/a11y-structure.js";
+import { walkKeyboard } from "../probes/keyboard-walk.js";
 import { attachSignals } from "../signals/index.js";
 import { measureLayoutHere, scrollThrough } from "./layout.js";
 
-/** 1280 px at 400 % zoom = 320 CSS px (WCAG 1.4.10). */
-const REFLOW_VIEWPORT = { width: 320, height: 640 };
+/** 1280×1024 at 400 % zoom = 320×256 CSS px (WCAG 1.4.10). */
+const REFLOW_VIEWPORT = { width: 320, height: 256 };
+
+/** Chromium's default font sizes, and the 200 % setting used for WCAG 1.4.4. */
+const DEFAULT_FONT_SIZES = { standard: 16, fixed: 13 };
+const LARGE_FONT_SIZES = { standard: 32, fixed: 26 };
+
+const NON_SEMANTIC = { minSize: 24, max: 20, report: 5 };
+const CLICK_EVENTS = new Set(["click", "mousedown", "pointerdown"]);
+
+/** Autoplay sampling: one sample per second, six seconds when a carousel is watched. */
+const AUTOPLAY_SAMPLE_MS = 1000;
+const CAROUSEL_SAMPLES = 6;
 
 /**
  * Accessibility sweep: axe-core (WCAG 2.0–2.2 A/AA, target-size enabled) per
- * route × profile, plus probes for what axe cannot decide: text spacing,
- * reflow, keyboard focus visibility/obscuring/traps, reduced motion and
- * dark-mode contrast.
+ * route × profile, plus probes for what axe cannot decide: text spacing and
+ * text resize, reflow, label targets and duplicate ids, clickable elements the
+ * keyboard cannot reach, a keyboard walk (focus visible, obscured, trapped,
+ * change on focus, also at narrow keyboard viewports), reduced motion,
+ * autoplaying media and dark-mode contrast.
+ *
+ * Every probe runs on its own: one that cannot run is reported as
+ * `a11y/probe-failed` (axe: `a11y/axe-failed`) and the others still run.
+ * Contexts bypass the page's CSP: the probes inject styles and axe, and CSP is
+ * the security check's job.
  *
  * Automated checks find a fraction of real barriers (~30–57 % depending on the
  * study). A clean run is not a WCAG conformance claim.
@@ -56,7 +80,7 @@ export function runA11y(config, io = {}) {
           jobs,
           config.workers,
           async ({ route, profile, first }) => {
-            const findings = await auditRoute({ browser, engine, route, profile, first, devices, config });
+            const { findings, raw } = await auditRoute({ browser, engine, route, profile, first, devices, config });
             return {
               heading: `${route} @ ${profile.name} (${engine})`,
               route,
@@ -64,6 +88,7 @@ export function runA11y(config, io = {}) {
               engine,
               url: joinUrl(config.baseUrl, route),
               findings,
+              raw,
             };
           },
           { onProgress },
@@ -76,11 +101,31 @@ export function runA11y(config, io = {}) {
   });
 }
 
+/**
+ * Runs one probe; an error becomes a finding naming the probe instead of
+ * hiding the others or passing silently. A SetupError still aborts the run.
+ *
+ * @param {string} name
+ * @param {() => Promise<import("../lib/rules.js").Finding[]>} body
+ * @param {string} [rule]
+ */
+async function probe(name, body, rule = "a11y/probe-failed") {
+  try {
+    return await body();
+  } catch (error) {
+    return [finding(rule, `${name} could not run: ${failureMessage(error)}`, { target: name })];
+  }
+}
+
 async function auditRoute({ browser, engine, route, profile, first, devices, config }) {
   const options = config.a11y;
   const findings = [];
-  const url = joinUrl(config.baseUrl, route);
-  const context = await createQaContext(await browser.get(), viewportContextOptions(profile, devices), config);
+  const raw = {};
+  const context = await createQaContext(
+    await browser.get(),
+    { ...viewportContextOptions(profile, devices), bypassCSP: true },
+    config,
+  );
   const page = await context.newPage();
   const signals = await attachSignals(
     page,
@@ -90,15 +135,25 @@ async function auditRoute({ browser, engine, route, profile, first, devices, con
   try {
     const screen = await openScreen(page, { route, config });
     // A screen that is not the requested one has exactly one finding.
-    if (!screen.audited) return [notAuditedFinding(screen)];
+    if (!screen.audited) return { findings: [notAuditedFinding(screen)], raw };
     await scrollThrough(page, { maxSteps: config.maxScrollSteps });
-    const axeFindings = await runAxe(page, options);
-    findings.push(...axeFindings);
-
-    if (options.textSpacing) findings.push(...(await checkTextSpacing(page, config)));
-    // Route-level checks run once (on the first profile) to avoid duplicates.
-    if (first && options.reflow) findings.push(...(await checkReflow(page)));
-    if (options.keyboard && !profile.touch) findings.push(...(await walkKeyboard(page, options.keyboardMaxTabs)));
+    findings.push(...(await probe("axe", () => runAxe(page, options), "a11y/axe-failed")));
+    if (options.textSpacing) findings.push(...(await probe("textSpacing", () => checkTextSpacing(page, config))));
+    if (first && options.textResize) {
+      if (engine === "chromium") findings.push(...(await probe("textResize", () => checkTextResize(page, config))));
+      else raw.textResize = "not supported in WebKit";
+    }
+    if (options.labels) findings.push(...(await probe("labels", () => checkLabels(page))));
+    if (options.nonSemanticControls)
+      findings.push(...(await probe("nonSemanticControls", () => checkNonSemanticControls(page, engine))));
+    if (options.keyboard && !profile.touch)
+      findings.push(
+        ...(await probe("keyboard", async () => {
+          const walk = await walkKeyboard(page, walkOptions(engine, options));
+          raw.keyboard = walk.raw;
+          return walk.findings;
+        })),
+      );
     findings.push(...(await signals.collect()));
   } catch (error) {
     findings.push(failedFinding(error));
@@ -106,15 +161,84 @@ async function auditRoute({ browser, engine, route, profile, first, devices, con
     await context.close().catch(() => {});
   }
 
-  if (first && options.reducedMotion)
-    findings.push(...(await checkReducedMotion({ browser, url, profile, devices, config })));
-  if (first && options.darkMode)
-    findings.push(...(await checkDarkContrast({ browser, url, profile, devices, config })));
+  // Route-level checks run once (on the first profile) to avoid duplicates.
+  if (first) findings.push(...(await routeLevelChecks({ browser, engine, route, profile, devices, config, raw })));
+  return { findings, raw };
+}
+
+async function routeLevelChecks({ browser, engine, route, profile, devices, config, raw }) {
+  const options = config.a11y;
+  const url = joinUrl(config.baseUrl, route);
+  const findings = [];
+  if (options.reflow) findings.push(...(await probe("reflow", () => checkReflow({ browser, url, config }))));
+  if (options.keyboard)
+    findings.push(...(await walkKeyboardViewports({ browser, engine, route, profile, config, raw })));
+  if (options.reducedMotion || options.autoplay)
+    findings.push(...(await checkMotion({ browser, url, profile, devices, config })));
+  if (options.darkMode)
+    findings.push(...(await probe("darkMode", () => checkDarkContrast({ browser, url, profile, devices, config }))));
   return findings;
+}
+
+function walkOptions(engine, options) {
+  return {
+    engine,
+    maxTabs: options.keyboardMaxTabs,
+    changeOnFocus: options.changeOnFocus,
+    focusIndicatorContrast: options.focusIndicatorContrast,
+  };
+}
+
+/** A keyboard user's desktop browser at a given window size (zoomed or narrow): no touch, desktop UA. */
+function keyboardContextOptions(size) {
+  return { viewport: size, deviceScaleFactor: 1, isMobile: false, hasTouch: false, bypassCSP: true };
+}
+
+async function withPage(browser, contextOptions, config, body) {
+  const context = await createQaContext(await browser.get(), contextOptions, config);
+  try {
+    return await body(await context.newPage());
+  } finally {
+    await context.close().catch(() => {});
+  }
 }
 
 /** WCAG 1.4.12: clipping or overflow that appears only with increased text spacing. */
 async function checkTextSpacing(page, config) {
+  let style = null;
+  return compareTextLayout(page, config, {
+    apply: async () => {
+      style = await page.addStyleTag({ content: TEXT_SPACING_CSS });
+    },
+    revert: () => style?.evaluate((node) => node.remove()),
+    finding: (item) =>
+      finding("a11y/text-spacing", `with WCAG text spacing, ${item.what}: ${item.target}`, { target: item.target }),
+  });
+}
+
+/**
+ * WCAG 1.4.4: the browser's default font size at 32 px (200 %), set the way a
+ * user sets it (CDP Page.setFontSizes) — rem/em text grows, px text does not.
+ * Chromium only.
+ */
+async function checkTextResize(page, config) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    return await compareTextLayout(page, config, {
+      apply: () => cdp.send("Page.setFontSizes", { fontSizes: LARGE_FONT_SIZES }),
+      revert: () => cdp.send("Page.setFontSizes", { fontSizes: DEFAULT_FONT_SIZES }),
+      finding: (item) =>
+        finding("a11y/text-resize", `with the default font size at 200 %, ${item.what}: ${item.target}`, {
+          target: item.target,
+        }),
+    });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+/** Clipped or overflowing text that exists only after `apply` (compared with before). */
+async function compareTextLayout(page, config, { apply, revert, finding: toFinding }) {
   const measure = async () => {
     const layout = await measureLayoutHere(page, config);
     const clipped = await page.evaluate(clippedTextBoxes, { ignoreSelectors: config.ignoreSelectors });
@@ -124,164 +248,257 @@ async function checkTextSpacing(page, config) {
     ];
   };
   const before = await measure();
-  const style = await page.addStyleTag({ content: TEXT_SPACING_CSS });
-  await page.waitForTimeout(300);
-  const after = await measure();
-  await style.evaluate((node) => node.remove());
-
+  await apply();
+  let after;
+  try {
+    await page.waitForTimeout(300);
+    after = await measure();
+  } finally {
+    await revert();
+  }
   const known = new Set(before.map((item) => item.target));
   return after
     .filter((item) => !known.has(item.target))
     .slice(0, 6)
-    .map((item) =>
-      finding("a11y/text-spacing", `with WCAG text spacing, ${item.what}: ${item.target}`, { target: item.target }),
-    );
+    .map(toFinding);
 }
 
-/** WCAG 1.4.10: no horizontal scrolling at 320 CSS px. */
-async function checkReflow(page) {
-  const original = page.viewportSize();
-  await page.setViewportSize(REFLOW_VIEWPORT);
-  await page.waitForTimeout(400);
-  const { horizontal, width } = await page.evaluate(() => ({
-    horizontal: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-    width: document.documentElement.scrollWidth,
-  }));
-  await page.setViewportSize(original);
-  await page.waitForTimeout(200);
-  return horizontal
-    ? [
-        finding("a11y/reflow", `at 320 CSS px (400% zoom) the page is ${width}px wide and scrolls horizontally`, {
-          target: "viewport",
-        }),
-      ]
-    : [];
+/** Labels that focus a hidden twin, and interactive elements sharing an id. */
+async function checkLabels(page) {
+  const { hiddenTwins, duplicates } = await page.evaluate(labelsAndIds);
+  return [
+    ...hiddenTwins.map((twin) =>
+      finding(
+        "a11y/label-hidden-twin",
+        `${twin.label} points to #${twin.id}, whose first element is not rendered while a rendered twin shares the id: the label focuses the hidden one`,
+        { target: `#${twin.id}` },
+      ),
+    ),
+    ...duplicates.map((dup) =>
+      finding(
+        "a11y/duplicate-id",
+        `id "${dup.id}" is shared by ${dup.count} interactive elements (${dup.tags.join(", ")})`,
+        { target: `#${dup.id}` },
+      ),
+    ),
+  ];
 }
 
 /**
- * Tabs through the page: every stop must show a visible change (2.4.7), must
- * not be entirely hidden by author content (2.4.11), and focus must keep
- * moving (2.1.2). Style comparison first; when styles are identical a pixel
- * comparison of the focused vs blurred element confirms.
+ * Pointer-cursor elements the keyboard cannot reach that provably handle
+ * clicks: inline onclick, React onClick or a widget role in any engine; in
+ * Chromium also a click/mousedown/pointerdown listener found through CDP.
  */
-async function walkKeyboard(page, maxTabs) {
-  const findings = [];
-  await page.evaluate(() => {
-    window.scrollTo(0, 0);
-    document.activeElement?.blur?.();
-  });
-  const seen = new Set();
-  let previousKey = null;
-  let repeats = 0;
-  for (let i = 0; i < maxTabs; i++) {
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(60);
-    const focus = await page.evaluate(inspectFocus);
-    if (focus.kind === "none") {
-      if (i > 0) break; // focus left the document: one full cycle done
-      continue;
-    }
-    if (seen.has(focus.key) && focus.key !== previousKey) break; // wrapped around: full cycle
-    if (focus.key === previousKey) {
-      repeats++;
-      if (repeats === 2)
-        findings.push(finding("a11y/keyboard-trap", `focus does not move past ${focus.id}`, { target: focus.id }));
-      if (repeats >= 2) break;
-      continue;
-    }
-    repeats = 0;
-    previousKey = focus.key;
-    seen.add(focus.key);
-
-    if (focus.coveredBy)
-      findings.push(
-        finding("a11y/focus-obscured", `focused ${focus.id} is entirely hidden by ${focus.coveredBy}`, {
-          target: focus.id,
-        }),
-      );
-    if (!focus.styleChanged && !(await focusChangesPixels(page, focus.box)))
-      findings.push(
-        finding("a11y/focus-not-visible", `no visible focus indicator on ${focus.id}`, { target: focus.id }),
-      );
-  }
-  return findings.slice(0, 10);
-}
-
-async function focusChangesPixels(page, box) {
-  const pad = 6;
-  const viewport = page.viewportSize();
-  const clip = {
-    x: Math.max(0, box.x - pad),
-    y: Math.max(0, box.y - pad),
-    width: Math.min(viewport.width, box.w + pad * 2),
-    height: Math.min(viewport.height, box.h + pad * 2),
-  };
-  if (clip.width < 1 || clip.height < 1 || clip.y >= viewport.height || clip.x >= viewport.width) return true;
-  const focused = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
-  const restore = await page.evaluateHandle(() => {
-    const el = document.activeElement;
-    el?.blur?.();
-    return el;
-  });
-  const blurred = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
-  await restore.evaluate((el) => el?.focus?.({ preventScroll: true }));
-  return imagesDiffer(focused, blurred);
-}
-
-/** prefers-reduced-motion: reduce must stop long/infinite animations. */
-async function checkReducedMotion({ browser, url, profile, devices, config }) {
-  const context = await createQaContext(
-    await browser.get(),
-    { ...viewportContextOptions(profile, devices), reducedMotion: "reduce" },
-    config,
-  );
-  try {
-    const page = await context.newPage();
-    await gotoAndSettle(page, url, config);
-    await page.waitForTimeout(800);
-    const running = await page.evaluate(runningMotion);
-    return running.length
-      ? [
-          finding(
-            "a11y/reduced-motion",
-            `still animating with reduced motion: ${running
-              .map((a) => `${a.target} (${a.name}, ${a.infinite ? "infinite" : `${Math.round(a.durationMs)}ms`})`)
-              .join(" | ")}`,
-            { target: running[0].target },
-          ),
-        ]
-      : [];
-  } catch {
-    return [];
-  } finally {
-    await context.close().catch(() => {});
-  }
-}
-
-/** Colour contrast again with prefers-color-scheme: dark — only failures the light theme does not have. */
-async function checkDarkContrast({ browser, url, profile, devices, config }) {
-  const contrastOnly = { ...config.a11y, tags: ["wcag2aa"], disableRules: [] };
-  const contrast = async (colorScheme) => {
-    const context = await createQaContext(
-      await browser.get(),
-      { ...viewportContextOptions(profile, devices), colorScheme },
-      config,
+async function checkNonSemanticControls(page, engine) {
+  const candidates = await page.evaluate(nonSemanticCandidates, NON_SEMANTIC);
+  if (engine === "chromium") await addListenerProof(page, candidates);
+  return candidates
+    .filter((candidate) => candidate.proof)
+    .slice(0, NON_SEMANTIC.report)
+    .map((candidate) =>
+      finding(
+        "a11y/non-semantic-control",
+        `${candidate.label} looks clickable (pointer cursor, ${candidate.proof}) but is not focusable and has no role a keyboard or screen reader can use`,
+        { target: candidate.label },
+      ),
     );
-    try {
-      const page = await context.newPage();
-      await gotoAndSettle(page, url, config);
-      const results = await runAxe(page, contrastOnly);
-      return results.filter((f) => f.rule === "a11y/axe/color-contrast");
-    } catch {
-      return [];
-    } finally {
-      await context.close().catch(() => {});
+}
+
+async function addListenerProof(page, candidates) {
+  const unproven = candidates.filter((candidate) => !candidate.proof);
+  if (!unproven.length) return;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    for (const candidate of unproven) {
+      const { result } = await cdp.send("Runtime.evaluate", {
+        expression: `window.__qaSweepNonSemantic[${candidate.index}]`,
+      });
+      if (!result.objectId) continue;
+      const { listeners } = await cdp.send("DOMDebugger.getEventListeners", { objectId: result.objectId });
+      const type = listeners.find((listener) => CLICK_EVENTS.has(listener.type))?.type;
+      if (type) candidate.proof = `${type} listener`;
+      await cdp.send("Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
     }
-  };
-  const light = await contrast("light");
-  const dark = await contrast("dark");
-  const lightTargets = new Set(light.map((f) => f.target));
-  return dark
-    .filter((f) => !lightTargets.has(f.target))
-    .map((f) => ({ ...f, message: `dark mode: ${f.message}`, target: `dark:${f.target}` }));
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+/**
+ * WCAG 1.4.10 in a desktop browser zoomed to 400 % (320×256 CSS px, not an
+ * emulated phone): horizontal scrolling, or content cut off by html/body
+ * `overflow-x: hidden`.
+ */
+async function checkReflow({ browser, url, config }) {
+  return withPage(browser, keyboardContextOptions(REFLOW_VIEWPORT), config, async (page) => {
+    await gotoAndSettle(page, url, config);
+    const reflow = await page.evaluate(reflowOverflow);
+    if (reflow.horizontal)
+      return [
+        finding(
+          "a11y/reflow",
+          `at 320 CSS px (400% zoom) the page is ${reflow.width}px wide and scrolls horizontally`,
+          { target: "viewport" },
+        ),
+      ];
+    if (reflow.cut.length)
+      return [
+        finding(
+          "a11y/reflow",
+          `at 320 CSS px (400% zoom) content is cut off by overflow-x: hidden on html/body: ${reflow.cut
+            .map((cut) => `${cut.target} (ends at ${cut.right}px)`)
+            .join(" | ")}`,
+          { target: "viewport" },
+        ),
+      ];
+    return [];
+  });
+}
+
+/**
+ * The keyboard walk again at each `a11y.keyboardViewports` size in a desktop
+ * (non-touch) context: navigation that collapses into a hamburger at 640 px
+ * (1280 px at 200 % zoom) is only reachable there. Findings carry `@ <width>px`;
+ * the same rule on the same element is reported once, at the first width.
+ */
+async function walkKeyboardViewports({ browser, engine, route, profile, config, raw }) {
+  const findings = [];
+  const reported = new Set();
+  const sizes = config.a11y.keyboardViewports.filter((size) => profile.touch || size.width !== profile.width);
+  for (const size of sizes) {
+    const name = `keyboard @ ${size.width}px`;
+    const walked = await probe(name, () =>
+      withPage(browser, keyboardContextOptions(size), config, async (page) => {
+        const screen = await openScreen(page, { route, config });
+        if (!screen.audited) throw new Error(`screen not audited at ${size.width}px: ${screen.detail}`);
+        const walk = await walkKeyboard(page, walkOptions(engine, config.a11y));
+        raw.keyboardViewports = [...(raw.keyboardViewports ?? []), { ...size, ...walk.raw }];
+        return walk.findings;
+      }),
+    );
+    for (const f of walked) {
+      if (f.rule === "a11y/probe-failed") {
+        findings.push(f);
+        continue;
+      }
+      const key = `${f.rule}|${f.target}`;
+      if (reported.has(key)) continue;
+      reported.add(key);
+      findings.push({ ...f, message: `${f.message} @ ${size.width}px`, target: `${f.target} @ ${size.width}px` });
+    }
+  }
+  return findings;
+}
+
+/** prefers-reduced-motion: reduce must stop long/infinite animations; autoplaying media and carousels need a pause. */
+async function checkMotion({ browser, url, profile, devices, config }) {
+  const options = config.a11y;
+  const names = [options.reducedMotion && "reducedMotion", options.autoplay && "autoplay"].filter(Boolean).join("+");
+  return probe(names, () =>
+    withPage(
+      browser,
+      { ...viewportContextOptions(profile, devices), reducedMotion: "reduce", bypassCSP: true },
+      config,
+      async (page) => {
+        await gotoAndSettle(page, url, config);
+        await page.waitForTimeout(800);
+        const findings = [];
+        if (options.reducedMotion) findings.push(...(await probe("reducedMotion", () => checkReducedMotion(page))));
+        if (options.autoplay) findings.push(...(await probe("autoplay", () => checkAutoplay(page))));
+        return findings;
+      },
+    ),
+  );
+}
+
+async function checkReducedMotion(page) {
+  const running = await page.evaluate(runningMotion);
+  if (!running.length) return [];
+  return [
+    finding(
+      "a11y/reduced-motion",
+      `still animating with reduced motion: ${running
+        .map((a) => `${a.target} (${a.name}, ${a.infinite ? "infinite" : `${Math.round(a.durationMs)}ms`})`)
+        .join(" | ")}`,
+      { target: running[0].target },
+    ),
+  ];
+}
+
+/** WCAG 2.2.2: samples watched videos and carousels once a second (six seconds when a carousel is watched). */
+async function checkAutoplay(page) {
+  const watched = await page.evaluate(startAutoplaySampling);
+  if (!watched.videos && !watched.carousels) return [];
+  const samples = [await page.evaluate(sampleAutoplay)];
+  const rounds = watched.carousels ? CAROUSEL_SAMPLES : 1;
+  for (let i = 0; i < rounds; i++) {
+    await page.waitForTimeout(AUTOPLAY_SAMPLE_MS);
+    samples.push(await page.evaluate(sampleAutoplay));
+  }
+  return autoplayFindings(samples);
+}
+
+/**
+ * Decides autoplay findings from successive samples (one per second). Pure.
+ *
+ * A video counts when it is still playing after one second, its time advanced
+ * and it loops or lasts more than 5 s. A carousel counts when its motion
+ * signature changed at least twice without input (one change can be an intro).
+ *
+ * @param {{ videos: { label: string, paused: boolean, currentTime: number, duration: number, loop: boolean }[],
+ *   carousels: { label: string, signature: string }[] }[]} samples
+ * @returns {import("../lib/rules.js").Finding[]}
+ */
+export function autoplayFindings(samples) {
+  if (samples.length < 2) return [];
+  const [first, second] = samples;
+  const videos = first.videos.flatMap((video, index) => {
+    const later = second.videos[index];
+    const playing = later && !later.paused && later.currentTime > video.currentTime + 0.25;
+    if (!playing || !(video.loop || video.duration > 5)) return [];
+    const length = video.loop ? "loops" : `lasts ${Math.round(video.duration)}s`;
+    return [
+      finding(
+        "a11y/autoplay-media",
+        `${video.label} plays on its own and ${length}, with no controls or visible pause button`,
+        { target: video.label },
+      ),
+    ];
+  });
+  const carousels = first.carousels.flatMap((carousel, index) => {
+    let changes = 0;
+    for (let i = 1; i < samples.length; i++)
+      if (samples[i].carousels[index]?.signature !== samples[i - 1].carousels[index]?.signature) changes++;
+    if (changes < 2) return [];
+    const seconds = samples.length - 1;
+    return [
+      finding(
+        "a11y/auto-advancing",
+        `${carousel.label} moved ${changes} times in ${seconds}s without input and has no pause control`,
+        { target: carousel.label },
+      ),
+    ];
+  });
+  return [...videos, ...carousels];
+}
+
+/**
+ * Colour contrast again with prefers-color-scheme: dark, per node: only nodes
+ * that fail in dark and not in light. If either pass fails the probe fails —
+ * an empty light set would make every dark failure look dark-only.
+ */
+async function checkDarkContrast({ browser, url, profile, devices, config }) {
+  const targetsIn = (colorScheme) =>
+    withPage(
+      browser,
+      { ...viewportContextOptions(profile, devices), colorScheme, bypassCSP: true },
+      config,
+      async (page) => {
+        await gotoAndSettle(page, url, config);
+        return colorContrastTargets(page, config.a11y);
+      },
+    );
+  const light = await targetsIn("light");
+  const dark = await targetsIn("dark");
+  return darkOnlyContrast(light, dark);
 }

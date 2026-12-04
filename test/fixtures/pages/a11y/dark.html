@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark-mode contrast</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  main { max-width: 40rem; margin: 0 auto; padding: 16px; }
+  a, button { color: #0b4f9c; }
+  button { min-height: 44px; padding: 0 16px; font-size: 16px; color: #111; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  #a { color: #bbb; }            /* fails on white (light) */
+  #b { color: #333; }            /* passes on white */
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    #a { color: #444; }          /* fails on #111 */
+    #b { color: #333; }          /* fails on #111: dark only */
+  }
+</style></head>
+<body><main>
+  <h1>Theme contrast</h1>
+  <p id="a">This paragraph fails contrast in both themes.</p>
+  <p id="b">This paragraph fails contrast in the dark theme only.</p>
+</main></body></html>
