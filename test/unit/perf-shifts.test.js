@@ -94,6 +94,19 @@ describe("perf: controls moved without input (G98)", () => {
     assert.deepEqual(movedControlFindings([shift(113, 0.0003, [source("a.cta", 0, 17, "a.cta")])], "during load"), []);
   });
 
+  it("reports one full-width control pushed far down on a desktop viewport (a small score there)", () => {
+    // 1366×768: a 76 px move of a full-width button and a paragraph scores 0.009, below the 0.01 CLS noise floor.
+    const desktop = [shift(1200, 0.009, [source("main > button.pay", 300, 376, "main > button.pay")])];
+    assert.deepEqual(
+      movedControlFindings(desktop, "during load", { notBefore: 400 }).map((f) => f.target),
+      ["main > button.pay"],
+    );
+    assert.deepEqual(
+      movedControlFindings(desktop, "after the steps").map((f) => f.target),
+      ["main > button.pay"],
+    );
+  });
+
   it("ignores moves before first contentful paint: nothing could be tapped yet", () => {
     const early = [shift(80, 0.2, [source("a.cta", 0, 30, "a.cta")])];
     assert.deepEqual(movedControlFindings(early, "during load", { notBefore: 400 }), []);

@@ -16,6 +16,13 @@ import { finding } from "../lib/rules.js";
 export const MIN_CONTROL_MOVE_PX = 8;
 /** Shifts that sum to less than this are visual noise (sub-pixel rounding, 1 px nudges). */
 export const MIN_SHIFT_SCORE = 0.01;
+/**
+ * A session window worth less than this moved nothing a user notices (value-0
+ * entries of an animated header, a 0.0003 font reflow). Far lower than
+ * MIN_SHIFT_SCORE: the score scales with the moved area relative to the
+ * viewport, so one control pushed 76 px down on a desktop scores below 0.01.
+ */
+export const MIN_MOVED_CONTROL_SCORE = 0.001;
 const MAX_SOURCES = 5;
 
 /**
@@ -80,9 +87,9 @@ export function windowSummary(window) {
  * One perf/shift-moved-control finding for the control that moved the most
  * (at least MIN_CONTROL_MOVE_PX) in these shifts, or none. Only shifts at or
  * after `notBefore` (first contentful paint: nothing is tappable earlier) and
- * in a session window worth MIN_SHIFT_SCORE count: a chain of value-0 entries
- * (an animated header collapsing) or a font reflow of 0.0003 moves nothing a
- * user notices.
+ * in a session window worth MIN_MOVED_CONTROL_SCORE count: a chain of value-0
+ * entries (an animated header collapsing) or a font reflow of 0.0003 moves
+ * nothing a user notices.
  *
  * @param {Shift[]} shifts
  * @param {string} when e.g. "during load", "after the steps"
@@ -90,7 +97,7 @@ export function windowSummary(window) {
  */
 export function movedControlFindings(shifts, when, { notBefore = 0 } = {}) {
   const moved = sessionWindows(shifts.filter((shift) => shift.time >= notBefore))
-    .filter((window) => window.value >= MIN_SHIFT_SCORE)
+    .filter((window) => window.value >= MIN_MOVED_CONTROL_SCORE)
     .flatMap((window) => window.shifts)
     .flatMap((shift) => shift.sources.map((source) => ({ source, time: shift.time })))
     .filter(({ source }) => source.control && moveOf(source).distance >= MIN_CONTROL_MOVE_PX)
