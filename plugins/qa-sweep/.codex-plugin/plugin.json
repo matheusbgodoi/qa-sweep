@@ -1,0 +1,32 @@
+{
+  "name": "qa-sweep",
+  "version": "1.1.1",
+  "description": "Evidence-first QA skill: responsive layout, interaction states, accessibility, Core Web Vitals, SEO, security headers, links and visual regression in real browsers.",
+  "author": { "name": "Matheus Godoi", "url": "https://github.com/matheusbgodoi" },
+  "homepage": "https://github.com/matheusbgodoi/qa-sweep",
+  "repository": "https://github.com/matheusbgodoi/qa-sweep",
+  "license": "MIT",
+  "keywords": ["qa", "testing", "accessibility", "playwright", "performance", "responsive", "webkit"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "qa-sweep",
+    "shortDescription": "Evidence-first web QA",
+    "longDescription": "qa-sweep turns \"QA this project\" into a measured procedure: isolate the code, serve it like production, sign in or mock the backend, then measure in real Chromium and WebKit browsers across phone, tablet and desktop profiles: responsive layout, dialogs and menus opened by interaction, accessibility (axe-core WCAG 2.2 AA plus keyboard, focus, reflow and text spacing), Core Web Vitals, SEO metadata, security headers, broken links, visual regression and content parity. Every finding is a measurement with a rule id, a severity and a screenshot. The skill runs the open-source qa-sweep CLI from npm on your machine; it has no servers and no telemetry.",
+    "developerName": "Matheus Godoi",
+    "category": "Developer Tools",
+    "capabilities": [],
+    "websiteURL": "https://github.com/matheusbgodoi/qa-sweep",
+    "supportURL": "https://github.com/matheusbgodoi/qa-sweep/issues",
+    "privacyPolicyURL": "https://github.com/matheusbgodoi/qa-sweep/blob/main/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/matheusbgodoi/qa-sweep/blob/main/LICENSE",
+    "defaultPrompt": [
+      "QA this project on phone, tablet and desktop with qa-sweep",
+      "Check accessibility and Core Web Vitals of my local app",
+      "Run a qa-sweep layout check on this branch before I open the PR"
+    ],
+    "brandColor": "#1A7F37",
+    "brandColorDark": "#3FB950",
+    "composerIcon": "./assets/logo.png",
+    "logo": "./assets/logo.png"
+  }
+}

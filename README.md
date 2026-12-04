@@ -1058,20 +1058,26 @@ their own folder, so by default they get one copy. `install` warns about leftove
 from older versions; `uninstall` removes every copy that carries qa-sweep's marker and never
 touches a folder it did not create (use `--force` on install to replace one).
 
-**Claude Code plugin**: the repository is also a plugin marketplace:
+### Plugins and marketplaces
 
-```text
-/plugin marketplace add matheusbgodoi/qa-sweep
-/plugin install qa-sweep@qa-sweep
-```
+The same skill ships as a plugin for the agents that have a plugin system. Every plugin is
+`plugins/qa-sweep/`: the skill, its references, a logo and nothing that runs on its own (no
+hooks, no MCP servers, no executables). The skill calls `npx qa-sweep`, which downloads the
+CLI, so nothing else is needed.
 
-The plugin installs the **skill**; the plugin's own copy of the repository has no
-`node_modules`, so its `bin/qa-sweep.js` cannot run from there. The skill calls
-`npx qa-sweep`, which downloads the CLI, so nothing else is needed; to run the CLI from a
-clone, run `npm install` in it first.
+| Agent | Install |
+|---|---|
+| Claude Code | `/plugin marketplace add matheusbgodoi/qa-sweep` then `/plugin install qa-sweep@qa-sweep` |
+| Codex | `codex plugin marketplace add matheusbgodoi/qa-sweep` then `codex plugin add qa-sweep@qa-sweep` |
+| Gemini CLI | `gemini extensions install https://github.com/matheusbgodoi/qa-sweep` |
+| Cursor | Cursor Marketplace (once listed), or copy `plugins/qa-sweep` into `~/.cursor/plugins/local` |
+| Any agent that reads `SKILL.md` | `npx skills add matheusbgodoi/qa-sweep`, `npx qa-sweep install`, or copy `skills/qa-sweep` |
 
-**Other tools**: `npx skills add matheusbgodoi/qa-sweep` (the cross-agent `skills` CLI) or
-copy `skills/qa-sweep` into your agent's skills folder.
+The marketplace files are `.claude-plugin/marketplace.json` (Claude Code),
+`.agents/plugins/marketplace.json` (Codex), `.cursor-plugin/marketplace.json` (Cursor) and
+`gemini-extension.json` (Gemini CLI). `plugins/qa-sweep/skills` is a copy of `skills/qa-sweep`
+that `npm run docs` keeps in step (plugin folders may not hold symlinks); edit the skill in
+`skills/qa-sweep`. Privacy: [PRIVACY.md](PRIVACY.md) — no servers, no telemetry.
 
 ## Programmatic API
 

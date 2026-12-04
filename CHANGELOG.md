@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] — 2026-12-04
+
+Distribution release: the CLI is unchanged.
+
+### Added
+
+- Plugin packaging in `plugins/qa-sweep/` (the skill, its references and a logo; no hooks, MCP
+  servers or executables), installable from the repository's marketplaces: Claude Code
+  (`.claude-plugin/marketplace.json`), Codex (`.agents/plugins/marketplace.json`,
+  `codex plugin marketplace add matheusbgodoi/qa-sweep`) and Cursor
+  (`.cursor-plugin/marketplace.json`), and ready for the Anthropic, OpenAI and Cursor plugin
+  directories.
+- Gemini CLI extension manifest (`gemini-extension.json`):
+  `gemini extensions install https://github.com/matheusbgodoi/qa-sweep`.
+- `PRIVACY.md`: qa-sweep has no servers and no telemetry; what the CLI requests and where its
+  output goes.
+
+### Changed
+
+- The Claude Code marketplace installs from `plugins/qa-sweep` instead of the repository root,
+  so the plugin no longer carries the npm `bin/` folder (claude.ai and Cowork refuse plugins
+  with one) or the test suite. Existing installs update with `claude plugin marketplace update qa-sweep`
+  and `claude plugin update qa-sweep@qa-sweep`.
+- `npm run docs` also syncs the plugin's copy of the skill and the version in every manifest;
+  `npm run docs:check` (CI) fails when they are stale.
+- A release whose version is already on npm skips the publish step instead of failing.
+
 ## [1.1.0] — 2026-12-04
 
 1.1 is a trust release: a screen that was not the one requested is never audited as clean,
@@ -244,6 +271,7 @@ auditing real projects are gone. Re-create baselines after upgrading.
 - First release: `layout`, `states`, `redirects`, `content-diff`, `doctor`, `browsers`,
   `init`, the agent skill and its installer.
 
+[1.1.1]: https://github.com/matheusbgodoi/qa-sweep/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/matheusbgodoi/qa-sweep/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/matheusbgodoi/qa-sweep/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/matheusbgodoi/qa-sweep/releases/tag/v0.1.0

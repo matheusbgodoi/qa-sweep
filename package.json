@@ -1,6 +1,6 @@
 {
   "name": "qa-sweep",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Evidence-first QA for web apps in real browsers: responsive layout across phone, tablet and desktop in Chromium and WebKit, interaction states, accessibility (axe-core WCAG 2.2 + probes axe cannot do), Core Web Vitals, SEO, security headers, broken links, visual regression and content diffs — with HTML, JUnit, SARIF and GitHub reports, plus a portable QA skill for Claude Code, Codex, Gemini, Cursor, Antigravity and any agent that reads SKILL.md.",
   "keywords": [
     "qa",
@@ -68,8 +68,8 @@
     "test:all": "npm run lint && npm run docs:check && npm test && npm run test:integration",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "docs": "node scripts/generate-docs.js",
-    "docs:check": "node scripts/generate-docs.js && git diff --exit-code -- docs/rules.md README.md",
+    "docs": "node scripts/generate-docs.js && node scripts/sync-plugins.js",
+    "docs:check": "node scripts/generate-docs.js && node scripts/sync-plugins.js --check && git diff --exit-code -- docs/rules.md README.md",
     "prepublishOnly": "npm run lint && npm test"
   },
   "dependencies": {

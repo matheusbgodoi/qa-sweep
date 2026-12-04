@@ -1,0 +1,12 @@
+{
+  "name": "qa-sweep",
+  "interface": { "displayName": "qa-sweep" },
+  "plugins": [
+    {
+      "name": "qa-sweep",
+      "source": { "source": "local", "path": "./plugins/qa-sweep" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

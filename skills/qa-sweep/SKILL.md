@@ -6,7 +6,7 @@ compatibility: Needs Node.js 22.12+ and network access to download Playwright br
 metadata:
   author: Matheus Godoi
   homepage: https://github.com/matheusbgodoi/qa-sweep
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # qa-sweep — evidence-first QA

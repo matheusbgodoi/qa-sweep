@@ -134,6 +134,17 @@ triar, corrigir, medir de novo, relatar e limpar.
 npx qa-sweep install          # instala a skill nos agentes detectados
 ```
 
+Ou como plugin, pelo marketplace de cada agente:
+
+```text
+Claude Code   /plugin marketplace add matheusbgodoi/qa-sweep
+              /plugin install qa-sweep@qa-sweep
+Codex         codex plugin marketplace add matheusbgodoi/qa-sweep
+              codex plugin add qa-sweep@qa-sweep
+Gemini CLI    gemini extensions install https://github.com/matheusbgodoi/qa-sweep
+Outros        npx skills add matheusbgodoi/qa-sweep
+```
+
 Depois é só pedir: *"faça um QA completo deste projeto"*, *"confira este PR no celular e no
 Safari"*, *"audite a acessibilidade do cadastro"*. O relatório do agente segue o modelo da
 skill: cada achado com onde, o que foi medido, impacto e correção, a lista do que **não**

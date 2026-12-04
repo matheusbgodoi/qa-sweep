@@ -57,8 +57,10 @@ Node.js 22.12+ is required.
 
 ## Releasing (maintainers)
 
-1. Update `version` in `package.json`, `.claude-plugin/*.json` and the skill's metadata, and
-   move the changelog entries under the new version.
+1. Update `version` in `package.json` and `action.yml` (`version` input default), run
+   `npm run docs` (it copies the version into every plugin manifest, `gemini-extension.json`
+   and the skill's metadata, and refreshes `plugins/qa-sweep/skills`), and move the changelog
+   entries under the new version.
 2. Commit, tag `vX.Y.Z`, move the major tag (`git tag -f v1 && git push -f origin v1`) so
    `uses: matheusbgodoi/qa-sweep@v1` follows it.
 3. Publish a GitHub release for the tag: `.github/workflows/release.yml` runs the full test

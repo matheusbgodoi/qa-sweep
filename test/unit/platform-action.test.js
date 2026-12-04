@@ -99,8 +99,16 @@ describe("release.yml (D68)", () => {
   it("runs the whole gauntlet (lint, docs:check, unit, integration) before publishing", () => {
     const gauntlet = release.indexOf("npm run test:all");
     assert.ok(gauntlet > 0);
-    assert.ok(gauntlet < release.indexOf("run: npm publish"));
+    const publish = release.indexOf("npm publish --provenance --access public");
+    assert.ok(publish > 0);
+    assert.ok(gauntlet < publish);
     assert.match(pkg.scripts["test:all"], /docs:check/);
+  });
+
+  it("re-running a release whose version is already on npm skips the publish instead of failing", () => {
+    const publish = runScripts(release).find((script) => script.includes("npm publish"));
+    assert.match(publish, /npm view "qa-sweep@\$version" version/);
+    assert.match(publish, /else\n\s+npm publish --provenance --access public\n/);
   });
 
   it("only the publish job holds id-token, and only the manual job may push tags", () => {

@@ -1,0 +1,6 @@
+{
+  "name": "qa-sweep",
+  "owner": { "name": "Matheus Godoi" },
+  "metadata": { "description": "The qa-sweep QA skill for Cursor." },
+  "plugins": [{ "name": "qa-sweep", "source": "plugins/qa-sweep" }]
+}

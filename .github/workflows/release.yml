@@ -43,7 +43,15 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           test "v$version" = "${GITHUB_REF_NAME}"
           grep -q "default: \"$version\"" action.yml
-      - run: npm publish --provenance --access public
+      # A release re-run, or one whose version was published by hand, ends green without publishing.
+      - name: Publish to npm
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if npm view "qa-sweep@$version" version >/dev/null 2>&1; then
+            echo "::notice title=npm::qa-sweep@$version is already on npm; nothing to publish"
+          else
+            npm publish --provenance --access public
+          fi
 
   move-major-tag:
     if: github.event_name == 'workflow_dispatch'

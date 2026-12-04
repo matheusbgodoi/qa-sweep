@@ -1,13 +1,13 @@
 {
   "name": "qa-sweep",
   "owner": { "name": "Matheus Godoi", "url": "https://github.com/matheusbgodoi" },
-  "metadata": { "description": "The qa-sweep QA skill for Claude Code." },
+  "metadata": { "description": "The qa-sweep QA skill for Claude Code, claude.ai and Cowork." },
   "plugins": [
     {
       "name": "qa-sweep",
-      "source": "./",
+      "source": "./plugins/qa-sweep",
       "description": "Evidence-first QA skill: layout, states, accessibility, performance, SEO, security, links and visual regression in real browsers.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "testing"
     }
   ]
