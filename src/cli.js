@@ -8,7 +8,7 @@ import { runInit } from "./commands/init.js";
 import { runInstall, runUninstall } from "./commands/install.js";
 import { runLayout } from "./commands/layout.js";
 import { runDiscover, runLinks } from "./commands/links.js";
-import { runLogin } from "./commands/login.js";
+import { CONFIG_SOURCE, runLogin } from "./commands/login.js";
 import { runPerf } from "./commands/perf.js";
 import { runRedirects } from "./commands/redirects.js";
 import { runSecurity } from "./commands/security.js";
@@ -352,6 +352,7 @@ export async function buildConfig(values, url, cwd, env = process.env) {
     checksFromCli: Boolean(values.checks),
     warnings,
   };
+  config[CONFIG_SOURCE] = source;
   return config;
 }
 

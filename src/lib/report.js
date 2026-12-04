@@ -149,7 +149,8 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
   );
   if (mostlyNotAudited(totals, config)) {
     log(
-      `✗ Most screens were NOT audited (${totals.notAudited} of ${totals.audited + totals.notAudited}) — session missing or expired?`,
+      `✗ Most screens were NOT audited (${totals.notAudited} of ${totals.audited + totals.notAudited}) — session missing or expired?` +
+        (redirectedToLogin(allRows, config) ? " Run: qa-sweep login --scripted" : ""),
     );
     return 2;
   }
@@ -161,6 +162,16 @@ function mostlyNotAudited(totals, config) {
   const measured = totals.audited + totals.notAudited;
   const ratio = config.screen?.maxNotAuditedRatio ?? 0.5;
   return totals.rows >= 2 && measured > 0 && totals.notAudited / measured > ratio;
+}
+
+/** Did any screen bounce to `auth.login.route`? Then the saved session is the likely culprit. */
+function redirectedToLogin(rows, config) {
+  const loginRoute = config.auth?.login?.route;
+  if (!loginRoute) return false;
+  const bounced = new RegExp(`redirected to ${loginRoute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`);
+  return rows.some((row) =>
+    row.findings.some((f) => f.rule === "run/not-audited" && f.target === "redirect" && bounced.test(f.message)),
+  );
 }
 
 /** run/* findings always count, even with onlyNew: a screen that was not audited cannot be filtered out. */
