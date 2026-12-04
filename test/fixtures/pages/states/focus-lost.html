@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus lost after an action</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Inbox</h1>
+  <ul id="list"><li>Welcome message <button type="button" class="archive">Archive</button></li><li>Weekly report</li></ul>
+  <p id="status"></p>
+</main>
+<script>
+  // Bug: the focused button is removed with its row and focus falls to <body>.
+  document.querySelector(".archive").addEventListener("click", (event) => {
+    event.currentTarget.closest("li").remove();
+    document.getElementById("status").textContent = "Archived.";
+  });
+</script>
+</body></html>

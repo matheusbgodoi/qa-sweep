@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confirm dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input, textarea { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  dialog { height: 420px; box-sizing: border-box; width: min(90vw, 420px); }
+</style></head>
+<body><main>
+  <h1>Project</h1>
+  <button type="button" id="open">Delete project</button>
+  <dialog id="confirm" aria-labelledby="t"><h2 id="t">Delete this project?</h2><p>This cannot be undone.</p>
+    <form method="dialog"><button value="cancel">Cancel</button> <button value="ok">Delete</button></form></dialog>
+</main>
+<script>
+  document.getElementById("open").addEventListener("click", () => document.getElementById("confirm").showModal());
+</script>
+</body></html>

@@ -16,9 +16,6 @@ import { fileURLToPath } from "node:url";
 import { RULES } from "../../src/lib/rules.js";
 
 const KNOWN_UNTESTED = Object.freeze([
-  "states/page-horizontal-scroll",
-  "states/tap-target",
-  "states/keyboard-hides-action",
   "content/removed",
   "content/added",
   "perf/fcp",

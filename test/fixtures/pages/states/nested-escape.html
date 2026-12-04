@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nested dialogs</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+  .outer { position: fixed; inset: 20px; background: #fff; border: 1px solid #333; padding: 16px; z-index: 1; }
+  .inner { position: fixed; top: 120px; left: 40px; right: 40px; background: #fff; border: 2px solid #000; padding: 16px; z-index: 2; }
+</style></head>
+<body><main>
+  <h1>Account</h1>
+  <button type="button" id="open">Your account</button>
+</main>
+<div class="outer" role="dialog" aria-modal="true" aria-label="Your account" id="outer" hidden>
+  <p>Theme</p><button type="button" id="choose">Choose color</button>
+</div>
+<div class="inner" role="dialog" aria-modal="true" aria-label="Color" id="inner" hidden>
+  <button type="button" id="red">Red</button>
+</div>
+<script>
+  const outer = document.getElementById("outer");
+  const inner = document.getElementById("inner");
+  document.getElementById("open").addEventListener("click", () => {
+    outer.hidden = false;
+    document.getElementById("choose").focus();
+  });
+  document.getElementById("choose").addEventListener("click", () => {
+    inner.hidden = false;
+    document.getElementById("red").focus();
+  });
+  // Bug: one Escape closes every layer instead of only the topmost.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    inner.hidden = true;
+    outer.hidden = true;
+    document.getElementById("open").focus();
+  });
+</script>
+</body></html>

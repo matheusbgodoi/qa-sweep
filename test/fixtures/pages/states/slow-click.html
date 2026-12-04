@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow click handler</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Reports</h1>
+  <button type="button" id="open">Open report</button>
+</main>
+<div class="modal" role="dialog" aria-modal="true" aria-label="Report" id="dialog" hidden><button type="button" id="close">Close</button></div>
+<script>
+  document.getElementById("open").addEventListener("click", () => {
+    const start = performance.now();
+    while (performance.now() - start < 600) {
+      /* blocks the main thread like a heavy render */
+    }
+    document.getElementById("dialog").hidden = false;
+    document.getElementById("close").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") document.getElementById("dialog").hidden = true;
+  });
+</script>
+</body></html>

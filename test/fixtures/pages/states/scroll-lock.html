@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scroll lock (lock)</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+  
+  main { max-width: 600px; margin: 0 auto; min-height: 2000px; }
+</style></head>
+<body><main>
+  <h1>Article</h1>
+  <button type="button" id="open">Share</button>
+</main>
+<div class="modal" role="dialog" aria-modal="true" aria-label="Share" id="dialog" hidden><button type="button" id="copy">Copy link</button></div>
+<script>
+  const dialog = document.getElementById("dialog");
+  document.getElementById("open").addEventListener("click", () => {
+    dialog.hidden = false;
+    document.documentElement.style.overflow = "hidden";
+    document.getElementById("copy").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || dialog.hidden) return;
+    dialog.hidden = true;
+    document.documentElement.style.overflow = "";
+    document.getElementById("open").focus();
+  });
+</script>
+</body></html>

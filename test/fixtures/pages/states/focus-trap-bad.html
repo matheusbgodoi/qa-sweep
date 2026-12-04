@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus management done wrong</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+</style></head>
+<body><main>
+  <h1>Team</h1>
+  <button type="button" id="unfocused">Open unfocused</button>
+  <button type="button" id="norestore">Open no restore</button>
+</main>
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="t" id="dialog" hidden>
+  <h2 id="t">Invite</h2><button type="button" id="send">Send</button>
+</div>
+<script>
+  const dialog = document.getElementById("dialog");
+  // Bug 1: focus stays on the trigger, outside the modal.
+  document.getElementById("unfocused").addEventListener("click", () => (dialog.hidden = false));
+  // Bug 2: focus moves in, but Escape drops it on <body>.
+  document.getElementById("norestore").addEventListener("click", () => {
+    dialog.hidden = false;
+    document.getElementById("send").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || dialog.hidden) return;
+    dialog.hidden = true;
+  });
+</script>
+</body></html>

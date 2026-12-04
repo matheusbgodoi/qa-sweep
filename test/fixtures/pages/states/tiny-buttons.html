@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny buttons in a dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  #open, .close { min-height: 48px; min-width: 48px; font-size: 16px; }
+  .dialog { position: fixed; inset: 16px; background: #fff; overflow-y: auto; padding: 16px; }
+  .dot { width: 18px; height: 18px; padding: 0; }
+  .flexbtn { display: inline-flex; height: 20px; padding: 0 8px; align-items: center; }
+  .blockbtn { display: block; height: 20px; padding: 0 8px; }
+  .mid { height: 32px; min-width: 64px; }
+</style></head>
+<body><main>
+  <h1>Filters</h1>
+  <button type="button" id="open">Open filters</button>
+  <div class="dialog" role="dialog" aria-label="Filters" hidden id="dialog">
+    <p>Read our <a href="#terms">terms</a> before you continue with the rest of this rather long sentence.</p>
+    <button type="button" class="dot" aria-label="Pick red"></button>
+    <button type="button" class="flexbtn">Flex</button>
+    <button type="button" class="blockbtn">Block</button>
+    <button type="button" class="mid">Mid</button>
+    <button type="button" class="close">Close</button>
+  </div>
+</main>
+<script>
+  document.getElementById("open").addEventListener("click", () => (document.getElementById("dialog").hidden = false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") document.getElementById("dialog").hidden = true;
+  });
+</script>
+</body></html>

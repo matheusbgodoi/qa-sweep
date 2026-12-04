@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Members with a skeleton (skeleton)</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+  .row, .skeleton { height: 60px; box-sizing: border-box; margin: 0; }
+  .skeleton { background: #eee; }
+</style></head>
+<body><main>
+  <h1>Members</h1>
+  <section id="list"><div class="skeleton" style="height: 40px"></div></section>
+</main>
+<script>
+  fetch("/states-api/members")
+    .then((r) => r.json())
+    .then(({ members }) => {
+      document.getElementById("list").innerHTML = members.map((m) => `<p class="row">${m.name}</p>`).join("");
+    });
+</script>
+</body></html>

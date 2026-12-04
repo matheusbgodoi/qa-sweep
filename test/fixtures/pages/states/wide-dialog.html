@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dialog wider than the screen</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .modal { position: fixed; inset: 40px 20px auto; background: #fff; border: 1px solid #333; padding: 16px; }
+  .wide { position: absolute; top: 60px; left: 0; width: 150vw; background: #fff; border: 1px solid #333; }
+</style></head>
+<body><main>
+  <h1>Table</h1>
+  <button type="button" id="open">Show columns</button>
+</main>
+<div class="wide" role="dialog" aria-label="Columns" id="dialog" hidden><p>Name, email, role, team, created, updated</p><button type="button">Done</button></div>
+<script>
+  document.getElementById("open").addEventListener("click", () => (document.getElementById("dialog").hidden = false));
+</script>
+</body></html>

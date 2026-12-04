@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headless UI dialog</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+  button { min-height: 48px; min-width: 48px; font-size: 16px; }
+  input, textarea { font-size: 16px; min-height: 48px; box-sizing: border-box; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); }
+  .panel { position: fixed; top: 0; left: 0; right: 0; height: 900px; background: #fff; overflow: hidden; }
+  .panel .confirm { position: absolute; top: 820px; left: 16px; }
+</style></head>
+<body><main>
+  <h1>Account</h1>
+  <button type="button" id="open">Delete account</button>
+</main>
+<div id="portal"></div>
+<script>
+  // Headless UI v1: the role=dialog root is a "relative z-10" wrapper whose children are all fixed: its own box is 0px high.
+  const open = document.getElementById("open");
+  const portal = document.getElementById("portal");
+  open.addEventListener("click", () => {
+    portal.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="t" style="position: relative; z-index: 10">
+      <div class="backdrop"></div>
+      <div class="panel"><h2 id="t" tabindex="-1">Delete account?</h2><p>This panel is taller than a phone and does not scroll.</p>
+        <button type="button" class="confirm">Confirm</button></div></div>`;
+    document.getElementById("t").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !portal.firstChild) return;
+    portal.innerHTML = "";
+    open.focus();
+  });
+</script>
+</body></html>
