@@ -20,6 +20,39 @@ For forms, type the same values with `@worst:<kind>` in a `states` step:
 `{ "fill": { "css": "#email" }, "value": "@worst:email" }`. Kinds: `email`,
 `name-long`, `name-short`, `emoji`, `rtl`, `long-2000`, `number-big`, `url-long`.
 
+## At the network boundary (`states[].network`)
+
+The pseudo-locale rewrites text already on the page. To see what the app does with the data
+itself (an empty list, one row, thousands of rows, an error, a slow or failed request), mock
+the response in a `states` entry. The rest of the app stays real:
+
+```json
+{
+  "states": [
+    { "name": "orders-empty", "route": "/orders", "network": [{ "url": "**/api/orders*", "transform": "empty" }] },
+    { "name": "orders-5000", "route": "/orders", "network": [{ "url": "**/api/orders*", "transform": "many:5000" }] },
+    { "name": "orders-worst", "route": "/orders", "network": [{ "url": "**/api/orders*", "transform": "worst" }] },
+    { "name": "orders-500", "route": "/orders", "network": [{ "url": "**/api/orders*", "status": 500, "json": { "error": "synthetic" } }] },
+    { "name": "orders-slow", "route": "/orders", "network": [{ "url": "**/api/orders*", "delayMs": 3000 }] },
+    { "name": "orders-failed", "route": "/orders", "network": [{ "url": "**/api/orders*", "abort": true }] },
+    { "name": "orders-offline", "route": "/orders", "steps": [{ "offline": true }, { "click": { "text": "Refresh" } }] }
+  ]
+}
+```
+
+- `transform` rewrites the JSON of the real (or canned) response: `empty` and `one` cut every
+  outermost array, `many:<1..5000>` repeats its items with unique ids, `worst` gives names,
+  e-mails, URLs, titles, descriptions and counters worst-case values by key. For a real
+  response, only the page's own GET or HEAD is fetched; a write is never sent on the mock's
+  behalf.
+- A canned answer (`status`, `json`, `jsonFile`, `body`) never reaches the server. `method`
+  narrows what is matched.
+- `delayMs` holds the response: the loading layout is measured, and a skeleton whose height
+  differs from the loaded screen by more than 4 px is `states/skeleton-mismatch`.
+- A failure the mock caused (≥ 400, `abort`) is expected: it is not reported as a failed
+  request of the app.
+- Mocks act in the browser only: server-rendered data is not affected.
+
 ## What gets rewritten
 
 Only leaves that look like data, so navigation and headings that never hold

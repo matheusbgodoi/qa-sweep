@@ -22,9 +22,17 @@ jobs:
           fail-on: error
 ```
 
-The action installs qa-sweep and matching browsers (cached), runs the command, prints
-GitHub annotations and a job summary, and uploads `qa-results/` as an artifact
-(HTML report, JSON, JUnit, SARIF, screenshots).
+The action installs qa-sweep in an isolated prefix (never in your project) with the matching
+browsers (cached by Playwright version), runs the command, prints GitHub annotations and a
+job summary, and uploads the output directory as an artifact named
+`qa-sweep-report-<job>-<matrix index>-<attempt>` (HTML report, JSON, JUnit, SARIF,
+screenshots). Its inputs and outputs are listed in the README ("CI and the GitHub Action").
+A `.mjs`/`.js` config that imports `"qa-sweep"` needs qa-sweep in the project's
+`devDependencies`; a JSON config needs nothing.
+
+Signed-in CI runs: create the session in a setup step with `qa-sweep login --scripted`
+(credentials from secrets as `${ENV}` placeholders) and pass `--storage-state`; never commit
+`.auth/`. Preview deployments behind protection: `auth.headers` from a secret.
 
 ## Plain npx (any CI)
 
@@ -58,7 +66,19 @@ Screenshots differ between macOS and Linux (font rendering). Create baselines **
 (`npx qa-sweep visual --update` in a manual workflow, then commit `qa-baselines/`), or run
 locally in the same Docker image CI uses. Baseline names include the engine and OS.
 
+## Test the build you meant to test
+
+`expectRevision` makes the run exit 2 unless the server reports the expected build, e.g.
+`{ "url": "/version.json", "json": "commit", "equals": "${GITHUB_SHA}" }` (or `header`
+instead of `json`). `results.json` → `provenance` records qa-sweep, Node, Playwright and
+browser versions, the git revision of the working directory and a hash of the config with
+secrets redacted.
+
 ## Exit codes
 
-`0` clean · `1` findings at or above `failOn` · `2` setup/config problem. A `2` in CI almost
-always means the server was not up yet, or browsers were not installed.
+`0` clean · `1` findings at or above `failOn` · `2` usage, config or setup problem,
+including a run where more than `screen.maxNotAuditedRatio` of the screens were NOT audited
+(usually an expired session) and an `expectRevision` mismatch · `3` internal error (a
+qa-sweep bug) · `130` / `143` interrupted by SIGINT / SIGTERM (a job timeout or cancel; no
+report is written). A `2` in CI almost always means the server was not up yet, browsers were
+not installed, or the session expired.

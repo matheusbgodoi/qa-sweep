@@ -10,12 +10,12 @@ defects, or silently passed a broken page.
 | Horizontal scroll                      | `scrollWidth > clientWidth` of the document                                        | The page wobbles sideways on a phone.                                                                                                                                                               |
 | Overflows the viewport                 | Element extends past the left/right edge; **only the outermost culprit** is listed | A child that overflows usually does so with its parent; listing both is noise.                                                                                                                      |
 | Half-clipped by a non-scrolling parent | Content partially cut by an `overflow: hidden/clip` ancestor                       | Fully hidden (parked slide, closed drawer) is staging, not a defect. Inside a parent that **scrolls** horizontally (carousel, tab strip) a cut item is the affordance that there is more.           |
-| Tap target too small                   | Control < 44px tall or < 24px wide, **touch profiles only**                        | Apple's minimum. Inline links inside prose are words, not targets. A checkbox inside a tall clickable `<label>` has the label's area.                                                               |
+| Tap target too small | Control < 24 px (`minTapTargetAA`, WCAG 2.5.8) **and** too close to a neighbour for the spacing exception, **touch profiles only**; 24–44 px is `layout/tap-target-advisory` (info) | WCAG 2.5.8 AA is the defect line; 44 px (Apple HIG) is advice. Inline links inside prose are words, not targets. A checkbox inside a tall clickable `<label>` has the label's area. Triage: [triage.md](triage.md). |
 | iOS zooms on focus                     | `input/select/textarea` with `font-size` < 16px, touch only                        | iOS Safari zooms into the field and leaves the page zoomed.                                                                                                                                         |
 | Still covered by a fixed bar           | Control under a bottom fixed/sticky bar **with the page scrolled to the end**      | Every control passes under a tab bar while scrolling — that is how tab bars work. Only at the end of scroll is there no gesture to rescue it. Measuring at the top produced dozens of false alarms. |
 | Text clipped without ellipsis          | Leaf with `overflow: hidden`, no `text-overflow: ellipsis`, content wider than box | The user cannot tell text is missing.                                                                                                                                                               |
 | Console / page errors                  | `console.error` and uncaught exceptions                                            | Includes failed asset loads.                                                                                                                                                                        |
-| Redirected                             | Final URL differs from the route                                                   | Usually a missing session — the screen was **not** audited.                                                                                                                                         |
+| Not audited | Final URL is another path, HTTP ≥ 400, blocking text, no `screen.ready`, empty page (`run/not-audited`) | Usually a missing session — the screen was **not** audited and never counts as clean. |
 
 Always ignored: `.sr-only`, `[data-sr-only]`, `.visually-hidden` (1px + clip — they
 _always_ "overflow" and are _always_ "clipped"), 1–2px elements, honeypots and
@@ -29,8 +29,15 @@ Measures the topmost `[role=dialog]`, `[role=alertdialog]` or `dialog[open]`
 - Taller than the viewport **and** does not scroll internally → defect.
 - Controls outside the viewport in a dialog that does not scroll → unreachable.
   (On a normal page below-the-fold content is fine: the page scrolls.)
-- **Virtual keyboard**: iOS shrinks the _visual_ viewport, not the CSS one. The
-  sweep shrinks height to 45% and re-measures: is the primary action reachable?
+- **Virtual keyboard** (touch profiles): by default (`keyboard: "auto"`) qa-sweep simulates
+  iOS, which shrinks the _visual_ viewport and leaves the layout alone: is the layer's
+  primary action (`primaryAction`, else the last button) still above the keyboard or
+  scrollable into view (`states/keyboard-covers-action`)? `keyboard: "layout-viewport"`
+  simulates Android's resize instead (45 % of the height left, `states/keyboard-hides-action`).
+- **Focus**: focus must move into a modal dialog, return to its trigger after Escape, never
+  fall to `<body>`, and, with a full-screen layer open, Tab must not reach what the layer
+  hides (`states/focus-escapes-overlay`: make the page behind it `inert`). Opt out per
+  state with `"expectFocus": false`.
 - Escape closes the dialog (opt out per state with `"escapeCloses": false`).
 - If a trigger is not found the state is reported as **NOT audited** — never clean.
 
@@ -99,10 +106,16 @@ profile is what Windows users see, not what macOS (overlay scrollbars) shows.
 Set `classicScrollbars: false` to measure the macOS experience.
 
 **WebKit and redirects.** WebKit cannot be handed a redirect response from an
-interception, so qa-sweep lets the browser replay each redirect itself. With
-`auth.headers`, the headers ride along only when the whole redirect chain stays
-on the app's origin; a chain that leaves it is replayed without them (the
-screen is reported as redirected anyway).
+interception. Where qa-sweep intercepts requests in WebKit (`auth.headers`, and local
+`http` documents while `stripUpgradeInsecureRequests` is on), it fetches a redirecting GET
+itself to see where the chain ends, then lets the browser request it again: **the first hop
+reaches the server twice**, so one-time links (magic links, `?token=` callbacks) fail there.
+Use Chromium for those routes, or set `stripUpgradeInsecureRequests: false` for a local
+WebKit run without `auth.headers`. The headers ride along only when the whole chain stays on
+the app's origin. A WebKit form post goes without `auth.headers`; a `fetch`/XHR POST is sent
+once and its redirect chain is followed by qa-sweep (the page sees the final answer under the
+original URL, `response.redirected` is false). Chromium has none of these costs: each hop is
+decided as it happens.
 
 **Waiting for network idle instead of the app.** Single-page apps and pages that poll never
 go idle, and an app shell can be "loaded" with an empty skeleton. Tell qa-sweep what a
@@ -144,14 +157,7 @@ When you script a measurement qa-sweep does not cover, these cost hours:
 
 ## Rules of engagement (security and data)
 
-- **GET/HEAD only** against the audited origin, both for qa-sweep and for anything you
-  do by hand. No payloads, no fuzzing, no crafted headers.
-- **No load tests, no brute force**, no credential stuffing, no hammering a rate limit:
-  one request that shows a missing limit is the evidence.
-- **Stop at the minimum evidence.** When a request proves an authorization or exposure
-  problem, stop there: do not page through other users' data, download it or change it.
-- Active probes (`security.probes.exposedFiles`, `security.probes.cors`) are opt-in; tell
-  the WAF/alerting owner before running them against production.
-- Credentials found during QA: report the redacted fingerprint only, ask for rotation
-  first. qa-sweep redacts what it recognises in findings and console text; it does not
-  redact route URLs (`results.json` `row.url`) or screenshots.
+GET/HEAD only against the audited origin, no payloads, no load tests or brute force, stop
+at the minimum evidence, opt-in active probes only after warning the WAF owner, and
+credentials found during QA referred to by their redacted fingerprint and rotated first:
+[security.md](security.md).

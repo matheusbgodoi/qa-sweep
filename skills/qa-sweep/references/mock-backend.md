@@ -5,6 +5,11 @@ everyone to `/login`, and **no private screen enters the audit**. Running the
 real backend often needs databases, queues and secrets — expensive just to check
 layout. A small mock solves it.
 
+For one screen or one data state (empty, error, huge list, slow, offline), try a `states`
+entry with `network` mocks first: no server to write, and the rest of the app stays real
+([worst-case-data.md](worst-case-data.md#at-the-network-boundary-statesnetwork)). A mock
+backend is for whole signed-in areas.
+
 ## Shape
 
 A complete starting point with synthetic data only: [`examples/mock-api.mjs`](../../../examples/mock-api.mjs)

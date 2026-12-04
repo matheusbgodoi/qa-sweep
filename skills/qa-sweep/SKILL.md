@@ -98,6 +98,12 @@ Pick one, in this order of preference:
 3. **Mock backend** when the backend is expensive to run: typed fixtures with
    layout-breaking extremes, one mock per role. Recipe: [references/mock-backend.md](references/mock-backend.md).
 
+**One run per role.** Admin, customer and guest see different screens, and many apps
+redirect a role away from the others' routes. Save one session per role and run each with
+`--label <role> --out qa-results/<role>`, then `qa-sweep merge` them: labelled rows never
+replace each other. A route a role is not meant to see belongs in that role's
+`screen.allowRedirects` (or out of its routes), not in the findings.
+
 Details, sessionStorage apps and pitfalls: [references/auth.md](references/auth.md).
 Never use a real customer's account.
 
@@ -111,9 +117,22 @@ npx qa-sweep discover --write routes.json  # routes from sitemap.xml + crawl, to
 Fill in: every route (public, customer, admin — separate route files are fine),
 `localStorage` keys that dismiss first-visit banners (audit the banner itself
 separately), interaction `states` (menus, sheets, confirm dialogs, editors in
-modals, form errors), expected `redirects`/404s, perf `budgets`, and `rules`
-overrides for accepted findings. The config is validated strictly: a typo is an
+modals, form errors), expected `redirects`/404s, perf `budgets`, and `waivers`
+for accepted findings. The config is validated strictly: a typo is an
 error, not a silently ignored key. Full reference: the project README.
+
+- **Wrong-screen guard**: tell qa-sweep what a real screen looks like, so a login wall, a
+  plan-limit page or a half-rendered shell is reported as `run/not-audited` instead of being
+  audited: `screen.ready` / `screen.readyByRoute` (an app-shell selector), `screen.blockedText`
+  (text only blocking screens show), `screen.expectStatus` for routes meant to answer 404.
+- **Network-boundary states**: a `states` entry with `network` mocks shows the screens a
+  happy-path backend never does, with the rest of the app real: a 500
+  (`{ "url": "**/api/items", "status": 500 }`), an empty list (`transform: "empty"`), one item,
+  5,000 items (`many:5000`), worst-case values (`worst`), a slow answer (`delayMs`, which also
+  measures the loading skeleton), a failed request (`abort`) or `{ "offline": true }` as a step.
+  A canned answer never reaches the server; a `transform` fetches only the page's own GET.
+- **Build identity**: `expectRevision` makes the run exit 2 unless the server reports the
+  commit you meant to test (a stale preview is the commonest wrong target).
 
 ## 5. Sweep
 
@@ -130,10 +149,10 @@ npx qa-sweep layout --orientation landscape       # phones and tablets turned si
 npx qa-sweep layout --pseudo-locale accented      # ~40% longer, accented text: i18n truncation
 npx qa-sweep layout --pseudo-locale rtl           # dir=rtl: physical left/right CSS
 npx qa-sweep states --engine both     # dialogs/sheets/menus after interaction (+ axe inside them)
-npx qa-sweep a11y                     # axe WCAG 2.2 AA + text spacing, reflow, focus, traps, motion, dark mode
+npx qa-sweep a11y                     # axe WCAG 2.2 AA + text spacing, reflow, resize, keyboard walk, focus, labels, motion
 npx qa-sweep perf                     # LCP/CLS/TBT/FCP, mobile throttled, median of 3, images, weight
 npx qa-sweep seo                      # title, description, canonical, robots, OG, JSON-LD, sitemap
-npx qa-sweep security                 # headers, cookie flags, public source maps
+npx qa-sweep security                 # headers, CSP, cookies, source maps, secrets in bundles (GET/HEAD only)
 npx qa-sweep links                    # crawl: broken links, failed requests, mixed content
 npx qa-sweep visual                   # screenshot baselines + pixel diff (first run creates baselines)
 npx qa-sweep content-diff <baseline-url> <candidate-url>   # redesigns: proves no copy changed
@@ -159,9 +178,9 @@ Full lists may not finish in one call there. On re-checks after fixes, add
 NOT audited screen, instead of thousands of lines.
 
 For data-driven layout bugs, run `layout --pseudo-locale worst` (long names, huge
-numbers, empty values: [references/worst-case-data.md](references/worst-case-data.md)),
-and pair the sweep with a manual "break the UI" pass on the key screens (`break-ui`
-skill, when your agent has it).
+numbers, long words: [references/worst-case-data.md](references/worst-case-data.md)), the
+network-boundary states above for empty, error and huge lists, and pair the sweep with a
+manual "break the UI" pass on the key screens (`break-ui` skill, when your agent has it).
 
 What each check measures, what it deliberately ignores, and the known false
 positives: [references/pitfalls.md](references/pitfalls.md). Accessibility and
@@ -181,7 +200,15 @@ For each finding, in the HTML report or `results.json`:
    their reason.
 3. **Never drop a "NOT audited" / `run/failed` / `states/not-triggered` row**: something
    was not checked. Fix the config or the environment and rerun.
-4. **Refute before you send.** Before findings reach developers, run an independent
+4. **Separate noise from defects** before counting anything
+   ([references/triage.md](references/triage.md)): group findings by component (one design-system
+   button under 24 px is one defect, not 80 findings), treat `info` advisories
+   (`layout/tap-target-advisory`, `layout/tiny-text`, hardening notes) as notes, and confirm
+   environment-caused findings (local headers, third-party console noise) on the deployed URL.
+5. **Negative control.** Before trusting a clean result on a rule that matters, show the
+   detector fires here: a route or state known to have the defect (or a planted one in a
+   scratch page) must be reported. A rule that cannot fail proves nothing.
+6. **Refute before you send.** Before findings reach developers, run an independent
    refutation pass: a second agent (or you, after a fresh rerun of the slice) tries to
    prove each finding wrong: reproduce it from its command alone, check the screenshot is
    the right screen, check the environment (local vs production headers, third-party
@@ -222,36 +249,22 @@ to a half). Also cover, as the product requires:
 
   Ask before testing anything that writes data.
 
-### Security rules of engagement
+### Security rules of engagement and secrets
 
-`qa-sweep security` is black-box and non-destructive: GET/HEAD only, to the app's own
-origin, no payloads, no fuzzing, no crafted headers. The same applies to everything you do
-by hand during QA: **no load tests, no brute force, no credential stuffing, no rate-limit
-hammering** (one request that shows a missing limit is enough), and **stop at the minimum
-evidence**: once a request shows the problem, do not read, download or change more data
-than that proof needs. The default probes fetch the page a few
-times, a random 404 path and (for an https host) `http://<host>/`. The active probes
-`security.probes.exposedFiles` and `security.probes.cors` are **off** by default: before
-enabling them against production, tell whoever owns its WAF and alerting (they look like
-reconnaissance), and never probe a host you are not authorised to test.
-
-### Secrets found during QA
-
-A credential that qa-sweep detects in a bundle, a page or a console line is reported
-**redacted** (first and last four characters and its length) in its findings and console
-text. That redaction has limits: **route URLs** are stored as they are (a token in a query
-string, e.g. a magic link in `routes`, ends up in `results.json` `row.url` and the HTML
-report), **screenshots** show whatever the page shows, and a secret the detector does not
-recognise is not redacted. Keep tokens out of routes, and check screenshots before
-sharing them. Never paste a value into the report, a ticket, chat or a commit; refer to it
-by its redacted fingerprint and file (the template has a "Secrets found" row). Ask the
-owner to **rotate it first**, then remove it from client code.
+Everything stays black-box and non-destructive, for qa-sweep and for you: GET/HEAD only to
+the app's own origin, no payloads, fuzzing, load tests or brute force, and **stop at the
+minimum evidence**. The probes `security.probes.exposedFiles` and `.cors` are off by
+default; warn the WAF/alerting owner before enabling them against production. A credential
+found during QA is referred to only by its redacted fingerprint, and its owner **rotates it
+first**. Route URLs and screenshots are not redacted. What each probe sends and the full
+procedure: [references/security.md](references/security.md).
 
 ## 9. Fix → re-measure
 
 **See it fail first**: before fixing, rerun the slice and confirm it reports the finding
 (a fix "verified" by a slice that never failed proves nothing). For every fix: rerun the
-exact slice that found it and attach before/after numbers. A fix is done only when the measurement is clean in **both** engines.
+exact slice that found it and attach **before/after numbers** (e.g. `document 412px →
+375px`, `LCP 4.1 s → 2.3 s`, `12 → 0 findings of layout/overflow`). A fix is done only when the measurement is clean in **both** engines.
 Keep the first run's `qa-results/results.json` as a baseline and rerun with
 `--baseline <old>/results.json` to see which findings are new and which are gone (resolved
 findings are listed only for screens audited in both runs). Lock fixes in: keep that
@@ -268,9 +281,16 @@ impact, fix, re-measurement. Keep `qa-results/` (HTML, JSON, screenshots) next
 to the report.
 
 Be exact about coverage: copy `results.json` → `coverage` (checks run, engines, routes
-run of configured, `partial` and its reasons) into the report, list every NOT audited
-screen, and end with one verdict line — **PASS**, **FAIL** or **NOT COVERED** (partial:
-say what was not covered). Never call a partial run a pass.
+run of configured, `partial` and its reasons) and `provenance` (qa-sweep, browser and git
+revision) into the report, list every NOT audited screen and every surface you did not
+audit, and end with one verdict line:
+
+- **PASS** — everything in scope was audited and nothing is at or above `failOn`.
+- **PARTIAL PASS — <what was not covered>** — what was audited is clean, but coverage is
+  partial (`coverage.partial`, a skipped engine or surface). The gap is part of the label;
+  never shorten it to "pass".
+- **FAIL** — defects at or above `failOn` (list them).
+- **NOT COVERED** — too little was audited to judge (exit 2, most screens not audited).
 
 ## 11. Put it in CI (optional, when asked)
 
@@ -292,6 +312,6 @@ branches, stashes or data.
 
 `0` clean · `1` findings at or above `failOn` (default `warning`) · `2` usage,
 config or setup problem (server not answering, browser missing, invalid config,
-styles that did not load, most screens NOT audited) · `3` internal error (a
-qa-sweep bug: rerun with `QA_SWEEP_DEBUG=1` and report it). Safe to wire into CI
-as-is.
+styles that did not load, `expectRevision` mismatch, most screens NOT audited) · `3`
+internal error (a qa-sweep bug: rerun with `QA_SWEEP_DEBUG=1` and report it) · `130` /
+`143` interrupted (SIGINT / SIGTERM: no report is written). Safe to wire into CI as-is.

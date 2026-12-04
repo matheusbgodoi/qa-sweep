@@ -18,21 +18,27 @@ reports). No opinions: every claim links to a measurement.
 | Signed-in (customer) | n      | n        | Chromium + WebKit |
 | Admin                | n      | n        | Chromium          |
 
-Tools: qa-sweep <version> (`layout`, `states`, `redirects`, `content-diff`),
-mock backend <yes/no, roles>, static review by cluster (<n> leads).
-Raw data: `qa-results/*.json`, screenshots in `qa-results/screenshots/`.
+Tools: qa-sweep <version> (the checks actually run, e.g. `all` = redirects, seo, security,
+layout, states, a11y, links, perf; `visual` and `content-diff` only if run), browsers
+<from `results.json` → `provenance.browsers`>, git <provenance.git.sha, dirty?>,
+signed in as <roles, one labelled run each>, mock backend <yes/no, roles>, static review by
+cluster (<n> leads).
+Raw data: `qa-results/results.json`, screenshots in `qa-results/screenshots/`.
+
+Negative control: <the rule(s) the verdict rests on, and the known-bad route/state or planted
+defect that proved they fire here>.
 
 ## 2. Findings
 
 ### 2.1 <short title> — **<critical | high | medium | low>**
 
 - **Where:** <route> @ <profile> @ <engine>
-- **Measured:** <the exact number/selector from the sweep>
+- **Measured:** <the exact number/selector from the sweep; how many routes/profiles share it>
 - **Impact:** <who is affected, how often, can they recover>
 - **Seen failing first:** <the slice that reported it before the fix>
 - **Fix:** <what changed, commit/PR, files changed>
 - **Regression test:** <the test or CI slice, seen red before the fix and green after>
-- **Re-measured:** <sweep slice + result, both engines>
+- **Re-measured:** <sweep slice + result, both engines, before → after numbers>
 
 ### Secrets found
 
@@ -83,7 +89,7 @@ production CDN, compression or headers; lab perf on one machine>
 revoked, with how it was proven (e.g. the revoked key now answers 401); servers and
 worktrees stopped and removed>
 
-**Verdict:** PASS | FAIL | NOT COVERED (<what was not covered>)
+**Verdict:** PASS | PARTIAL PASS — <what was not covered> | FAIL | NOT COVERED (<why>)
 
 ## 5. How to repeat
 
@@ -95,7 +101,16 @@ worktrees stopped and removed>
 - A detector criterion that turned out wrong is corrected in the report, not silently
   dropped: say what was wrong and what changed.
 - Name every pending item; never let "everything else is fine" cover what was not run.
-- A partial run is never a pass: the verdict is NOT COVERED with the gap named.
+- Label coverage honestly. **PASS** only when everything in scope was audited and is clean.
+  When what was audited is clean but coverage is partial (`coverage.partial`, a skipped
+  engine, role or surface), the verdict is **PARTIAL PASS — <the gap>**, with the gap in the
+  same line, and it is never shortened to "pass" in a summary. When too little was audited
+  to judge (exit 2, most screens NOT audited), the verdict is **NOT COVERED**.
+- Every NOT audited screen is listed with its reason, and so is every surface, role, state
+  or device that was out of scope.
+- Run a negative control for the rules the verdict rests on: a clean result from a detector
+  that was never seen to fire in this environment proves nothing.
+- Give before/after numbers for every fix and every claim of improvement.
 - Hardening notes (missing optional headers, info findings) are not defects: keep them in
   their own list, and say what is already good.
 - Each fix names the files it changed and the regression test, seen red before the fix and
