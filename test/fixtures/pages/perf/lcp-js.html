@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Script-inserted hero</title>
+<style>body { margin: 0; font: 16px/1.5 system-ui, sans-serif; } .hero { width: 600px; height: 600px; display: block; }</style>
+</head>
+<body><main id="app"><p>Small caption.</p></main>
+<script>
+  const hero = document.createElement("img");
+  hero.className = "hero";
+  hero.width = 600;
+  hero.height = 600;
+  hero.alt = "Hero";
+  hero.src = "/perf/" + "noise.png";
+  document.getElementById("app").prepend(hero);
+</script>
+</body></html>

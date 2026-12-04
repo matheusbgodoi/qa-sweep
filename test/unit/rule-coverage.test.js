@@ -18,7 +18,6 @@ import { RULES } from "../../src/lib/rules.js";
 const KNOWN_UNTESTED = Object.freeze([
   "content/removed",
   "content/added",
-  "perf/fcp",
   "links/mixed-content",
   "visual/size-changed",
 ]);

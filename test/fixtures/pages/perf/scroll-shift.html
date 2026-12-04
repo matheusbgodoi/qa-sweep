@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lazy block while scrolling</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; overflow-anchor: none; }
+  section { min-height: 700px; padding: 16px; border-bottom: 1px solid #ccc; }
+  .ad { height: 300px; background: #eee; }
+</style></head>
+<body><main>
+  <section><h1>Article</h1><p>The first screen.</p></section>
+  <section id="second"><h2>Second part</h2><p>A block is inserted at the top of this part once the reader scrolls.</p></section>
+  <section><h2>Third part</h2><p>More text.</p></section>
+  <section><h2>Fourth part</h2><p>The end.</p></section>
+</main>
+<script>
+  addEventListener("scroll", () => {
+    if (document.querySelector(".ad")) return;
+    setTimeout(() => {
+      const ad = document.createElement("div");
+      ad.className = "ad";
+      const second = document.getElementById("second");
+      second.insertBefore(ad, second.firstChild);
+    }, 50);
+  }, { passive: true });
+</script>
+</body></html>
