@@ -68,17 +68,20 @@ export function finding(rule, message, extra = {}) {
 /**
  * Applies `rules` overrides from the config. "off" removes the finding.
  * The most specific key wins: `a11y/axe/region`, then `a11y/axe/*`, then `a11y/*`.
- * A value may be a severity or `{ severity, reason, until }` (expiry is handled by waivers).
+ * A value may be a severity or `{ severity, reason, until }`; after `until`
+ * (inclusive, YYYY-MM-DD) the entry is ignored, so the default comes back and
+ * the run reports `run/waiver-expired` (see waivers.js).
  *
  * `run/*` findings are never removed or downgraded: a screen that was not
  * audited must not disappear from a run (raising their severity is allowed).
  *
  * @param {Finding[]} findings
- * @param {Record<string, string | { severity: string }>} overrides
+ * @param {Record<string, string | { severity: string, reason?: string, until?: string }>} overrides
+ * @param {{ today?: string }} [options] today's date (YYYY-MM-DD); defaults to the current UTC date
  */
-export function applyRuleOverrides(findings, overrides = {}) {
+export function applyRuleOverrides(findings, overrides = {}, { today = new Date().toISOString().slice(0, 10) } = {}) {
   return findings.flatMap((f) => {
-    const override = overrideFor(f.rule, overrides);
+    const override = overrideFor(f.rule, overrides, today);
     if (!override) return [f];
     if (isRunRule(f.rule) && severityRank(override) < severityRank(f.severity)) return [f];
     if (override === "off") return [];
@@ -91,13 +94,18 @@ export function isRunRule(rule) {
   return rule.startsWith("run/");
 }
 
-function overrideFor(rule, overrides) {
-  const severityOf = (value) => (typeof value === "object" && value !== null ? value.severity : value);
-  if (overrides[rule]) return severityOf(overrides[rule]);
+/** The severity the most specific active entry sets for `rule`; expired object entries count as absent. */
+export function overrideFor(rule, overrides, today) {
+  const active = (value) => {
+    if (typeof value !== "object" || value === null) return value;
+    return value.until && value.until < today ? undefined : value.severity;
+  };
   const parts = rule.split("/");
-  for (let length = parts.length - 1; length > 0; length--) {
-    const key = `${parts.slice(0, length).join("/")}/*`;
-    if (overrides[key]) return severityOf(overrides[key]);
+  const keys = [rule];
+  for (let length = parts.length - 1; length > 0; length--) keys.push(`${parts.slice(0, length).join("/")}/*`);
+  for (const key of keys) {
+    const severity = active(overrides[key]);
+    if (severity) return severity;
   }
   return undefined;
 }

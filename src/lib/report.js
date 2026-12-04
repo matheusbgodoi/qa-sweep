@@ -5,27 +5,35 @@ import { join, relative } from "node:path";
 import { playwrightInfo } from "./browser.js";
 import { CLI_SCOPE, ConfigError } from "./config.js";
 import { renderHtmlReport } from "./html-report.js";
-import { applyRuleOverrides, isRunRule, RULES, reachesFailLevel, severityRank } from "./rules.js";
+import { applyRuleOverrides, isRunRule, reachesFailLevel, severityRank } from "./rules.js";
+import { renderSarif } from "./sarif.js";
 import { routeFromUrl, safeOrigin } from "./urls.js";
+import { readPackageVersion } from "./version.js";
+import { expiredWaiversRow, todayIso, waiveFindings } from "./waivers.js";
+
+export { renderSarif };
 
 /**
- * @typedef {import("./rules.js").Finding & { isNew?: boolean }} ReportedFinding
+ * @typedef {import("./rules.js").Finding & { isNew?: boolean, waived?: import("./waivers.js").WaivedMark }} ReportedFinding
  * @typedef {{ heading: string, route?: string, state?: string, variant?: string, profile?: string, engine?: string,
  *   url?: string, status?: "audited"|"not-audited"|"failed", findings: ReportedFinding[], screenshots?: string[],
  *   blockedOrigins?: string[], raw?: unknown }} Row
  *   `state`: states scenario name; `variant`: pseudo-locale / worst-case / mocked variant of the same screen.
  * @typedef {{ rowKey: string, rule: string, target?: string, message: string }} ResolvedFinding
  * @typedef {{ command: string, name: string, title: string, rows: Row[], resolved?: ResolvedFinding[] }} Section
- * @typedef {{ config: Record<string, any>, sections: Section[], startedAt: Date, version: string }} Run
+ * @typedef {{ config: Record<string, any>, sections: Section[], startedAt: Date, version: string, today: string,
+ *   waiverUsage: Map<number, number> }} Run
+ *   `today` (YYYY-MM-DD) decides which waivers and rule overrides have expired.
  */
 
 /**
  * @param {Record<string, any>} config
- * @param {string} [version]
+ * @param {string} [version] defaults to qa-sweep's own version
  * @returns {Run}
  */
-export function createRun(config, version = "0.0.0") {
-  return { config, sections: [], startedAt: new Date(), version };
+export function createRun(config, version = readPackageVersion()) {
+  const startedAt = new Date();
+  return { config, sections: [], startedAt, version, today: todayIso(startedAt), waiverUsage: new Map() };
 }
 
 /** Marks the start of a check: the next recorded section is timed from here. */
@@ -34,9 +42,9 @@ export function beginSection(run) {
 }
 
 /**
- * Applies rule overrides and the baseline, stamps each row's status and the
- * section's timing, writes `<name>.md` / `<name>.json`, prints the failing
- * rows and records the section in the run.
+ * Applies rule overrides, the baseline and waivers, stamps each row's status
+ * and the section's timing, writes `<name>.md` / `<name>.json`, prints the
+ * failing rows and records the section in the run.
  *
  * @param {Run} run
  * @param {Section} section
@@ -45,10 +53,13 @@ export function beginSection(run) {
 export function recordSection(run, section, log = console.log) {
   const { config } = run;
   const baseline = baselineFor(run);
+  const today = run.today ?? todayIso();
+  const normalize = (target) => normalizeTarget(target, config.baseUrl);
   const rows = section.rows.map((row) => {
-    const findings = applyRuleOverrides(row.findings, config.rules).map((f) =>
+    const overridden = applyRuleOverrides(row.findings, config.rules, { today }).map((f) =>
       baseline ? { ...f, isNew: !baseline.prints.has(fingerprint(section.command, row, f, config.baseUrl)) } : f,
     );
+    const findings = waiveFindings(row, overridden, config.waivers, { today, normalize, usage: run.waiverUsage });
     return { ...row, status: rowStatus({ findings }), findings };
   });
   const resolved = baseline ? resolvedFindings(section.command, rows, baseline, config.baseUrl) : undefined;
@@ -65,11 +76,11 @@ export function recordSection(run, section, log = console.log) {
   });
 
   mkdirSync(config.outDir, { recursive: true });
-  const failing = rows.filter((row) => row.findings.length > 0);
+  const failing = rows.filter((row) => row.findings.some((f) => !f.waived));
   for (const row of failing) {
     log(`\n✗ ${row.heading}`);
     for (const f of sortBySeverity(row.findings))
-      log(`   ${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}  (${f.rule})`);
+      log(`   ${icon(f.severity)} ${f.message}${f.isNew ? "  [new]" : ""}${f.waived ? "  [waived]" : ""}  (${f.rule})`);
   }
   if (resolved?.length) log(`\n✓ ${resolved.length} finding(s) resolved since baseline`);
   const notAudited = rows.filter((row) => row.status !== "audited").length;
@@ -93,6 +104,7 @@ export function recordSection(run, section, log = console.log) {
 export function finalizeRun(run, { log = console.log, env = process.env } = {}) {
   const { config } = run;
   if (run.sections.length === 0) return 0;
+  recordExpiredWaivers(run, log);
   mkdirSync(config.outDir, { recursive: true });
   const allRows = run.sections.flatMap((s) => s.rows);
   const totals = countFindings(allRows, { resolved: run.sections.reduce((n, s) => n + (s.resolved?.length ?? 0), 0) });
@@ -157,6 +169,13 @@ export function finalizeRun(run, { log = console.log, env = process.env } = {}) 
   return exitCode;
 }
 
+/** Adds the `run/waiver-expired` notices once per run, as their own section. */
+function recordExpiredWaivers(run, log) {
+  if (run.sections.some((s) => s.command === "run")) return;
+  const row = expiredWaiversRow(run.config, run.today ?? todayIso());
+  if (row) recordSection(run, { command: "run", name: "waivers", title: "Waivers", rows: [row] }, log);
+}
+
 /** Run-level guard: with 2+ rows, more not-audited screens than `screen.maxNotAuditedRatio` allows. */
 function mostlyNotAudited(totals, config) {
   const measured = totals.audited + totals.notAudited;
@@ -174,11 +193,23 @@ function redirectedToLogin(rows, config) {
   );
 }
 
-/** run/* findings always count, even with onlyNew: a screen that was not audited cannot be filtered out. */
+/**
+ * Does this finding count for the exit code, JUnit failures, annotations and
+ * SARIF? Not when it is waived, nor when --only-new hides a baseline finding;
+ * `run/*` findings always count: a screen that was not audited cannot be
+ * filtered out.
+ *
+ * @param {ReportedFinding} f
+ * @param {Record<string, any>} config
+ */
+export function isReportable(f, config) {
+  if (isRunRule(f.rule)) return true;
+  if (f.waived) return false;
+  return !config.onlyNew || f.isNew !== false;
+}
+
 function exitCodeFor(rows, config) {
-  const findings = rows
-    .flatMap((row) => row.findings)
-    .filter((f) => isRunRule(f.rule) || !config.onlyNew || f.isNew !== false);
+  const findings = rows.flatMap((row) => row.findings).filter((f) => isReportable(f, config));
   return reachesFailLevel(findings, config.failOn) ? 1 : 0;
 }
 
@@ -425,12 +456,13 @@ export function countFindings(rows, { resolved = 0 } = {}) {
     notAudited: 0,
     failed: 0,
     resolved,
+    waived: 0,
   };
   const statusKey = { audited: "audited", "not-audited": "notAudited", failed: "failed" };
   for (const row of rows) {
     totals[statusKey[row.status ?? rowStatus(row)]]++;
-    if (row.findings.length) totals.failingRows++;
-    for (const f of row.findings) totals[f.severity]++;
+    if (row.findings.some((f) => !f.waived)) totals.failingRows++;
+    for (const f of row.findings) totals[f.waived ? "waived" : f.severity]++;
   }
   return totals;
 }
@@ -446,7 +478,11 @@ export function renderSectionMarkdown(title, summary, failing) {
   for (const row of failing) {
     out.push(`## ${escapeMarkdown(row.heading)}`, "");
     for (const f of sortBySeverity(row.findings))
-      out.push(`- **${f.severity}** \`${f.rule}\` — ${escapeMarkdown(f.message)}${f.isNew ? " _(new)_" : ""}`);
+      out.push(
+        `- **${f.severity}** \`${f.rule}\` — ${escapeMarkdown(f.message)}${f.isNew ? " _(new)_" : ""}${
+          f.waived ? ` _(waived: ${escapeMarkdown(f.waived.reason)})_` : ""
+        }`,
+      );
     out.push("");
   }
   return `${out.join("\n")}\n`;
@@ -467,24 +503,25 @@ const xml = (text) =>
 
 /**
  * One <testsuite> per section, one <testcase> per row (names are unique, which
- * GitLab requires); findings at or above failOn become one <failure>.
+ * GitLab requires). Reportable findings at or above failOn become one
+ * <failure>; everything else (lower severities, waived findings, baseline
+ * findings under --only-new) is a note in <system-out>.
  */
 export function renderJunit(run) {
-  const { failOn } = run.config;
+  const { config } = run;
+  const line = (f) => `[${f.severity}] ${f.rule}: ${f.message}${noteOf(f, config)}`;
   const suites = run.sections.map((section) => {
     let failures = 0;
     const cases = section.rows.map((row) => {
-      const failing = row.findings.filter((f) => reachesFailLevel([f], failOn));
+      const failing = row.findings.filter((f) => isReportable(f, config) && reachesFailLevel([f], config.failOn));
       const others = row.findings.filter((f) => !failing.includes(f));
       if (failing.length) failures++;
       const failure = failing.length
         ? `<failure message="${xml(`${failing.length} finding(s)`)}" type="${xml(failing[0].rule)}">${xml(
-            failing.map((f) => `[${f.severity}] ${f.rule}: ${f.message}`).join("\n"),
+            failing.map(line).join("\n"),
           )}</failure>`
         : "";
-      const out = others.length
-        ? `<system-out>${xml(others.map((f) => `[${f.severity}] ${f.rule}: ${f.message}`).join("\n"))}</system-out>`
-        : "";
+      const out = others.length ? `<system-out>${xml(others.map(line).join("\n"))}</system-out>` : "";
       return `    <testcase classname="qa-sweep.${xml(section.name)}" name="${xml(row.heading)}">${failure}${out}</testcase>`;
     });
     return `  <testsuite name="${xml(section.title)}" tests="${section.rows.length}" failures="${failures}" errors="0" skipped="0">\n${cases.join("\n")}\n  </testsuite>`;
@@ -493,73 +530,38 @@ export function renderJunit(run) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="qa-sweep" tests="${tests}">\n${suites.join("\n")}\n</testsuites>\n`;
 }
 
-/* ── SARIF 2.1.0 ───────────────────────────────────────────────────────── */
-
-/**
- * SARIF for tools that ingest it (Azure DevOps, IDE viewers, dashboards).
- * Web findings have no source file: the location is the route path, kept
- * relative because GitHub code scanning rejects absolute https URIs.
- */
-export function renderSarif(run) {
-  const usedRules = new Set();
-  const results = [];
-  for (const section of run.sections) {
-    for (const row of section.rows) {
-      for (const f of row.findings) {
-        usedRules.add(f.rule);
-        results.push({
-          ruleId: f.rule,
-          level: f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "note",
-          message: { text: `${row.heading}: ${f.message}` },
-          locations: [
-            {
-              physicalLocation: {
-                artifactLocation: { uri: (row.route ?? "/").replace(/^\//, "") || "index" },
-              },
-            },
-          ],
-          partialFingerprints: { qaSweep: fingerprint(section.command, row, f) },
-        });
-      }
-    }
-  }
-  return {
-    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: "qa-sweep",
-            version: run.version,
-            informationUri: "https://github.com/matheusbgodoi/qa-sweep",
-            rules: [...usedRules].map((id) => ({
-              id,
-              shortDescription: { text: RULES[id]?.help ?? id },
-              helpUri: `https://github.com/matheusbgodoi/qa-sweep/blob/main/docs/rules.md`,
-            })),
-          },
-        },
-        results,
-      },
-    ],
-  };
+/** Why a finding does not gate the run, for notes. */
+function noteOf(f, config) {
+  if (isRunRule(f.rule)) return "";
+  if (f.waived) return ` [waived: ${f.waived.reason}${f.waived.until ? ` until ${f.waived.until}` : ""}]`;
+  if (config.onlyNew && f.isNew === false) return " [baseline]";
+  return "";
 }
 
 /* ── GitHub Actions ────────────────────────────────────────────────────── */
 
-/** GitHub shows at most 10 annotations per type per step; we emit the worst first. */
-const MAX_ANNOTATIONS = 30;
+/** GitHub shows at most 10 annotations per level per step: one budget per level, worst first. */
+const ANNOTATIONS_PER_LEVEL = 10;
+const ANNOTATION_LEVELS = { error: "error", warning: "warning", info: "notice" };
 
 function emitGithub(run, { log, env }) {
   const escapeData = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
   const escapeProperty = (s) => escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
-  const all = run.sections.flatMap((s) => s.rows.flatMap((row) => row.findings.map((f) => ({ row, f }))));
-  all.sort((a, b) => severityRank(b.f.severity) - severityRank(a.f.severity));
-  for (const { row, f } of all.slice(0, MAX_ANNOTATIONS)) {
-    const command = f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "notice";
-    log(`::${command} title=${escapeProperty(`qa-sweep ${f.rule}`)}::${escapeData(`${row.heading} — ${f.message}`)}`);
-  }
+  const reportable = run.sections.flatMap((s) =>
+    s.rows.flatMap((row) => row.findings.filter((f) => isReportable(f, run.config)).map((f) => ({ row, f }))),
+  );
+  const shown = Object.keys(ANNOTATION_LEVELS).flatMap((severity) =>
+    reportable.filter(({ f }) => f.severity === severity).slice(0, ANNOTATIONS_PER_LEVEL),
+  );
+  for (const { row, f } of shown)
+    log(
+      `::${ANNOTATION_LEVELS[f.severity]} title=${escapeProperty(`qa-sweep ${f.rule}`)}::${escapeData(`${row.heading} — ${f.message}`)}`,
+    );
+  const hidden = reportable.length - shown.length;
+  if (hidden > 0)
+    log(
+      `::notice title=${escapeProperty("qa-sweep")}::${escapeData(`${hidden} more finding(s) in the report (${join(run.config.outDir, "index.html")})`)}`,
+    );
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, renderJobSummary(run));
 }
 
@@ -571,7 +573,9 @@ export function renderJobSummary(run) {
   }
   const errors = run.sections
     .flatMap((s) =>
-      s.rows.flatMap((row) => row.findings.filter((f) => f.severity === "error").map((f) => ({ row, f }))),
+      s.rows.flatMap((row) =>
+        row.findings.filter((f) => f.severity === "error" && isReportable(f, run.config)).map((f) => ({ row, f })),
+      ),
     )
     .slice(0, 25);
   if (errors.length) {
